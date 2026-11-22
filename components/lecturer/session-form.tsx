@@ -103,6 +103,11 @@ export function SessionForm({
             value={opensAt}
             onChange={(event) => setOpensAt(event.target.value)}
           />
+          <input
+            type="hidden"
+            name="opens_at_iso"
+            value={opensAt ? new Date(opensAt).toISOString() : ""}
+          />
         </div>
 
         <div className="space-y-1.5">
@@ -114,6 +119,11 @@ export function SessionForm({
             required
             value={closesAt}
             onChange={(event) => setClosesAt(event.target.value)}
+          />
+          <input
+            type="hidden"
+            name="closes_at_iso"
+            value={closesAt ? new Date(closesAt).toISOString() : ""}
           />
         </div>
       </div>

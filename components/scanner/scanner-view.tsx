@@ -333,8 +333,20 @@ export function ScannerView({
           showFeedback("error", "Not registered for this course", localStudent?.full_name ?? result.message);
           return;
         }
-        if (result.code === "SESSION_CLOSED" || result.code === "OUTSIDE_WINDOW") {
-          showFeedback("error", "Attendance is closed", result.message);
+        if (result.code === "OUTSIDE_WINDOW") {
+          showFeedback(
+            "warning",
+            "Attendance not open yet",
+            result.message || "This class attendance window has not opened yet."
+          );
+          return;
+        }
+        if (result.code === "SESSION_CLOSED") {
+          showFeedback(
+            "error",
+            "Attendance window closed",
+            result.message || "This class attendance window has ended. Use the Extend button to continue scanning."
+          );
           return;
         }
         showFeedback("error", "Scan rejected", result.message);
@@ -458,10 +470,17 @@ export function ScannerView({
     .sort((a, b) => (present[b.student_id]?.scanned_at ?? "").localeCompare(present[a.student_id]?.scanned_at ?? ""));
 
   const closed = session.status === "closed" || session.status === "cancelled";
+  const windowExpired = new Date(session.closes_at).getTime() <= Date.now();
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-4">
+        {windowExpired && session.status === "open" && (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive">
+            <span className="font-semibold">Attendance window expired: </span>
+            The scheduled closing time ({formatTime(session.closes_at)}) has passed. Scans are blocked until the session is extended using the <strong>Extend</strong> button above.
+          </div>
+        )}
         <div className="relative overflow-hidden rounded-2xl border bg-black shadow-card">
           <video ref={videoRef} className="aspect-[4/3] w-full object-cover sm:aspect-video" muted playsInline />
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
@@ -490,7 +509,11 @@ export function ScannerView({
               {online ? <Wifi className="h-3 w-3" /> : <CloudOff className="h-3 w-3" />}
               {online ? "Online" : "Offline"}
             </Badge>
-            {closed && <Badge variant="destructive">Attendance closed</Badge>}
+            {closed ? (
+              <Badge variant="destructive">Attendance closed</Badge>
+            ) : windowExpired && session.status === "open" ? (
+              <Badge variant="destructive">Window expired</Badge>
+            ) : null}
             {queueCount > 0 && (
               <Badge variant={failedCount > 0 ? "destructive" : "warning"} className="shadow">
                 {failedCount > 0 ? `${failedCount} failed` : `${queueCount} pending`}

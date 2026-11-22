@@ -14,6 +14,8 @@ const sessionSchema = z.object({
   class_date: z.string().min(1, "Choose the class date"),
   opens_at: z.string().min(1, "Choose when attendance opens"),
   closes_at: z.string().min(1, "Choose when attendance closes"),
+  opens_at_iso: z.string().optional(),
+  closes_at_iso: z.string().optional(),
   location: z.string().trim().max(160).optional(),
   notes: z.string().trim().max(1000).optional(),
   start_now: z.string().optional(),
@@ -32,6 +34,8 @@ export async function createAttendanceSession(
     class_date: formData.get("class_date"),
     opens_at: formData.get("opens_at"),
     closes_at: formData.get("closes_at"),
+    opens_at_iso: formData.get("opens_at_iso") || undefined,
+    closes_at_iso: formData.get("closes_at_iso") || undefined,
     location: formData.get("location") || undefined,
     notes: formData.get("notes") || undefined,
     start_now: formData.get("start_now") ?? undefined,
@@ -46,17 +50,28 @@ export async function createAttendanceSession(
     return { ok: false, message: "Check the form.", fieldErrors };
   }
 
-  const opensAt = new Date(parsed.data.opens_at);
-  const closesAt = new Date(parsed.data.closes_at);
-  if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) {
+  const startNow = parsed.data.start_now === "on";
+  // Prefer the client-evaluated ISO timestamps (which know the browser's exact timezone offset)
+  const opensAtParsed = new Date(parsed.data.opens_at_iso || parsed.data.opens_at);
+  const closesAtParsed = new Date(parsed.data.closes_at_iso || parsed.data.closes_at);
+
+  if (Number.isNaN(opensAtParsed.getTime()) || Number.isNaN(closesAtParsed.getTime())) {
     return { ok: false, message: "Check the opening and closing times." };
   }
-  if (closesAt <= opensAt) {
+  if (closesAtParsed <= opensAtParsed) {
     return { ok: false, message: "Closing time must be after the opening time." };
   }
 
+  const now = new Date();
+  const rawDuration = closesAtParsed.getTime() - opensAtParsed.getTime();
+  const durationMs = rawDuration > 0 ? rawDuration : 2 * 60 * 60_000;
+
+  // When starting immediately, opens_at is NOW so the session is never blocked by a future window.
+  // closes_at is set from now + the chosen duration.
+  const opensAt = startNow ? now : opensAtParsed;
+  const closesAt = startNow ? new Date(now.getTime() + durationMs) : closesAtParsed;
+
   const supabase = await createClient();
-  const startNow = parsed.data.start_now === "on";
 
   let lecturerId = ctx.user.id;
 
@@ -130,6 +145,33 @@ export async function setSessionState(
   });
   if (error) return { ok: false, message: error.message };
 
+  // If opening or resuming, ensure window has not expired; if it has, extend by 1 hour
+  if (action === "open" || action === "resume") {
+    const { data: session } = await supabase
+      .from("attendance_sessions")
+      .select("opens_at, closes_at")
+      .eq("id", sessionId)
+      .maybeSingle();
+
+    if (session) {
+      const now = Date.now();
+      const closesAt = new Date(session.closes_at).getTime();
+      const opensAt = new Date(session.opens_at).getTime();
+      const updates: Record<string, string> = {};
+
+      if (closesAt <= now) {
+        updates.closes_at = new Date(now + 60 * 60_000).toISOString();
+      }
+      if (opensAt > now) {
+        updates.opens_at = new Date(now).toISOString();
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await supabase.from("attendance_sessions").update(updates).eq("id", sessionId);
+      }
+    }
+  }
+
   const messages: Record<typeof action, string> = {
     open: "Attendance is now open.",
     pause: "Attendance paused. The scanner will stop accepting scans.",
@@ -144,6 +186,59 @@ export async function setSessionState(
   revalidatePath("/admin/attendance");
   revalidatePath(`/admin/attendance/${sessionId}`);
   return { ok: true, message: messages[action] };
+}
+
+export async function extendAttendanceSession(
+  sessionId: string,
+  minutes = 30
+): Promise<ActionState> {
+  const ctx = await requireAuth(["lecturer", "institution_admin"]);
+  const supabase = await createClient();
+
+  const { error: rpcError } = await supabase.rpc("extend_attendance_session", {
+    p_session_id: sessionId,
+    p_minutes: minutes,
+  });
+
+  if (rpcError) {
+    const { data: session, error: fetchError } = await supabase
+      .from("attendance_sessions")
+      .select("id, lecturer_id, closes_at, opens_at, status")
+      .eq("id", sessionId)
+      .maybeSingle();
+
+    if (fetchError || !session) return { ok: false, message: "Session not found." };
+    if (ctx.role === "lecturer" && session.lecturer_id !== ctx.user.id) {
+      return { ok: false, message: "You are not assigned to this session." };
+    }
+
+    const now = Date.now();
+    const currentClosesAt = new Date(session.closes_at).getTime();
+    const baseTime = Math.max(now, currentClosesAt);
+    const newClosesAt = new Date(baseTime + minutes * 60_000).toISOString();
+    const currentOpensAt = new Date(session.opens_at).getTime();
+    const newOpensAt = currentOpensAt > now ? new Date(now).toISOString() : session.opens_at;
+
+    const { error: updateError } = await supabase
+      .from("attendance_sessions")
+      .update({
+        closes_at: newClosesAt,
+        opens_at: newOpensAt,
+        status: "open",
+        closed_at: null,
+      })
+      .eq("id", sessionId);
+
+    if (updateError) return { ok: false, message: updateError.message };
+  }
+
+  revalidatePath("/lecturer");
+  revalidatePath("/lecturer/history");
+  revalidatePath(`/lecturer/scan/${sessionId}`);
+  revalidatePath("/admin/attendance");
+  revalidatePath(`/admin/attendance/${sessionId}`);
+
+  return { ok: true, message: `Attendance window extended by ${minutes} minutes.` };
 }
 
 export async function scanAttendance(

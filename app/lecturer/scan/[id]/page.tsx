@@ -99,7 +99,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             <Badge variant={session.status === "open" ? "success" : session.status === "paused" ? "warning" : "secondary"} className="capitalize">
               {session.status}
             </Badge>
-            <SessionControls sessionId={id} status={session.status} compact />
+            <SessionControls sessionId={id} status={session.status} closesAt={session.closes_at} compact />
           </>
         }
       />
