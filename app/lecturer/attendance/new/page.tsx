@@ -45,7 +45,7 @@ export default async function NewAttendancePage() {
         <EmptyState
           icon={ScanLine}
           title="No courses assigned"
-          description="You can only start attendance for courses your administrator has assigned to you."
+          description="Create a course and upload its student roster before starting attendance."
         />
       ) : (
         <>

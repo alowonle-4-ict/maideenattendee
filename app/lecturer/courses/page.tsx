@@ -7,10 +7,14 @@ import { Button } from "@/components/ui/button";
 import { requireAuth } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatNumber } from "@/lib/utils";
+import { CreateCourseForm } from "@/components/lecturer/create-course-form";
 
 export default async function LecturerCoursesPage() {
   const ctx = await requireAuth(["lecturer"]);
   const supabase = await createClient();
+  const { data: workspace } = ctx.institutionId
+    ? await supabase.from("institutions").select("is_personal_workspace").eq("id", ctx.institutionId).maybeSingle()
+    : { data: null };
 
   const { data: assignments } = await supabase
     .from("course_lecturers")
@@ -49,13 +53,15 @@ export default async function LecturerCoursesPage() {
     <div className="page-shell">
       <PageHeader
         title="My courses"
-        description="Courses assigned to you by your institution administrator. Assignment is required to start attendance."
+        description="Manage your courses, upload student rosters, and take attendance."
         actions={
           <Button asChild>
             <Link href="/lecturer/attendance/new">Start attendance</Link>
           </Button>
         }
       />
+
+      {workspace?.is_personal_workspace && <div className="mb-6"><CreateCourseForm /></div>}
 
       {courses.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

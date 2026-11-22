@@ -4,7 +4,7 @@ import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireInstitution } from "@/lib/auth";
+import { requireAuth, requireInstitution } from "@/lib/auth";
 import { readTabularFile, type ImportRow } from "@/lib/import-parse";
 import { provisionUser, randomPassword, temporaryEmail } from "@/lib/provisioning";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -524,6 +524,44 @@ export async function saveCourse(_prev: ActionState, formData: FormData): Promis
 
   revalidatePath("/admin/courses");
   return ok("Course saved.");
+}
+
+/** Individual lecturers can create courses in their private workspace. */
+export async function createLecturerCourse(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const ctx = await requireAuth(["lecturer"]);
+  if (!ctx.institutionId) return fail("Your lecturer workspace is unavailable.");
+  const admin = createAdminClient();
+  const { data: workspace } = await admin.from("institutions").select("is_personal_workspace").eq("id", ctx.institutionId).maybeSingle();
+  if (!workspace?.is_personal_workspace) return fail("Course creation is available to individual lecturer accounts only.");
+  const parsed = courseSchema.omit({ id: true, department_id: true, semester_id: true }).safeParse({
+    code: formData.get("code"),
+    title: formData.get("title"),
+    credit_units: formData.get("credit_units") ?? 3,
+    level: formData.get("level") || undefined,
+    description: formData.get("description") || undefined,
+  });
+  if (!parsed.success) return fail("Check the form", errorsFrom(parsed.error));
+  const { data: course, error } = await admin.from("courses").insert({
+    institution_id: ctx.institutionId,
+    code: parsed.data.code.toUpperCase(),
+    title: parsed.data.title,
+    credit_units: parsed.data.credit_units,
+    level: parsed.data.level ?? null,
+    description: parsed.data.description ?? null,
+  }).select("id").single();
+  if (error || !course) return fail(error?.message ?? "Could not create course.");
+  const { error: assignmentError } = await admin.from("course_lecturers").insert({
+    institution_id: ctx.institutionId,
+    course_id: course.id,
+    lecturer_id: ctx.user.id,
+  });
+  if (assignmentError) {
+    await admin.from("courses").delete().eq("id", course.id);
+    return fail(assignmentError.message);
+  }
+  revalidatePath("/lecturer/courses");
+  revalidatePath("/lecturer");
+  return ok("Course created. You can now upload your students.", { courseId: course.id });
 }
 
 export async function deleteCourse(id: string): Promise<ActionState> {

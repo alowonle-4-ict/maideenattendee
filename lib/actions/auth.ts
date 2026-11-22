@@ -130,7 +130,8 @@ export async function signIn(
 
 const registerSchema = z
   .object({
-    institutionName: z.string().trim().min(2, "Enter the institution name").max(160),
+    institutionName: z.string().trim().max(160).optional(),
+    accountType: z.enum(["institution", "lecturer"]).default("institution"),
     adminName: z.string().trim().min(2, "Enter your full name").max(120),
     email: z.string().trim().email("Enter a valid email address"),
     phone: z.string().trim().max(30).optional(),
@@ -146,6 +147,10 @@ const registerSchema = z
     message: "Passwords do not match",
     path: ["confirmPassword"],
   })
+  .refine((data) => data.accountType === "lecturer" || (data.institutionName?.trim().length ?? 0) >= 2, {
+    message: "Enter the institution name",
+    path: ["institutionName"],
+  })
   .refine((data) => data.terms === "on", {
     message: "Accept the terms of service to continue",
     path: ["terms"],
@@ -156,7 +161,8 @@ export async function registerInstitution(
   formData: FormData
 ): Promise<AuthState> {
   const parsed = registerSchema.safeParse({
-    institutionName: formData.get("institutionName"),
+    institutionName: formData.get("institutionName") || undefined,
+    accountType: formData.get("accountType") || "institution",
     adminName: formData.get("adminName"),
     email: formData.get("email"),
     phone: formData.get("phone") || undefined,
@@ -199,7 +205,11 @@ export async function registerInstitution(
       return { ok: false, message: "An account with this email already exists." };
     }
 
-    const baseSlug = slugify(parsed.data.institutionName) || "institution";
+    const individualLecturer = parsed.data.accountType === "lecturer";
+    const institutionName = individualLecturer
+      ? `${parsed.data.adminName}'s Lecturer Workspace`
+      : parsed.data.institutionName!;
+    const baseSlug = slugify(institutionName) || "lecturer-workspace";
     let slug = baseSlug;
     for (let attempt = 1; attempt < 20; attempt += 1) {
       const { data: existingSlug } = await admin
@@ -232,11 +242,12 @@ export async function registerInstitution(
     const { data: institution, error: institutionError } = await admin
       .from("institutions")
       .insert({
-        name: parsed.data.institutionName,
+        name: institutionName,
         slug,
         email: parsed.data.email,
         phone: parsed.data.phone ?? null,
         status: "active",
+        is_personal_workspace: individualLecturer,
       })
       .select("id")
       .single();
@@ -264,7 +275,7 @@ export async function registerInstitution(
         admin.from("user_roles").insert({
           user_id: authUserId,
           institution_id: institution.id,
-          role: "institution_admin",
+          role: individualLecturer ? "lecturer" : "institution_admin",
         }),
       ]);
 
@@ -272,6 +283,18 @@ export async function registerInstitution(
       throw new Error(
         settingsError?.message ?? profileError?.message ?? roleError?.message
       );
+    }
+
+    if (individualLecturer) {
+      const year = new Date().getFullYear();
+      const { error: sessionError } = await admin.from("academic_sessions").insert({
+        institution_id: institution.id,
+        name: `${year}/${year + 1}`,
+        start_date: `${year}-01-01`,
+        end_date: `${year + 1}-12-31`,
+        is_current: true,
+      });
+      if (sessionError) throw new Error(sessionError.message);
     }
 
     let planQuery = admin
@@ -308,7 +331,7 @@ export async function registerInstitution(
       institution_id: institution.id,
       actor_id: authUserId,
       actor_email: parsed.data.email,
-      action: "institution_registered",
+      action: individualLecturer ? "lecturer_registered" : "institution_registered",
       entity_type: "institution",
       entity_id: institution.id,
       metadata: { plan: plan?.slug ?? null, trial_days: trialDays },
@@ -329,7 +352,7 @@ export async function registerInstitution(
       };
     }
 
-    return { ok: true, redirect: "/admin" };
+    return { ok: true, redirect: individualLecturer ? "/lecturer" : "/admin" };
   } catch (error) {
     if (authUserId) {
       try {

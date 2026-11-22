@@ -1,7 +1,7 @@
 import { getPublicPlans } from "@/lib/plans";
 import { RegisterForm } from "./register-form";
 
-export const metadata = { title: "Create your institution" };
+export const metadata = { title: "Create an account" };
 
 export default async function RegisterPage({
   searchParams,
@@ -15,10 +15,10 @@ export default async function RegisterPage({
     <div>
       <div className="mb-6">
         <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Create your institution
+          Create an account
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Set up a tenant, become its administrator, and start a 14-day trial.
+          Register your institution or sign up as an individual lecturer.
         </p>
       </div>
       <RegisterForm

@@ -95,7 +95,7 @@ export default async function LecturerOverviewPage() {
       <PageHeader
         eyebrow={`Welcome${ctx.profile?.full_name ? `, ${ctx.profile.full_name.split(" ")[0]}` : ""}`}
         title="Teaching overview"
-        description="Take attendance by scanning students' QR codes. You can only start attendance for courses assigned to you."
+        description="Create courses, upload your students, and take attendance by scanning their QR codes."
         actions={
           <Button asChild>
             <Link href="/lecturer/attendance/new">
@@ -215,7 +215,7 @@ export default async function LecturerOverviewPage() {
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">
-              No courses assigned yet. Ask your institution administrator to assign you to a course.
+              No courses yet. Create a course and upload your student roster to get started.
             </p>
           )}
         </SectionCard>

@@ -33,6 +33,7 @@ export function RegisterForm({
   );
   const [showPassword, setShowPassword] = React.useState(false);
   const [plan, setPlan] = React.useState(defaultPlan ?? plans[0]?.slug ?? "starter");
+  const [accountType, setAccountType] = React.useState("institution");
 
   React.useEffect(() => {
     if (state.ok && state.redirect) {
@@ -48,6 +49,17 @@ export function RegisterForm({
   return (
     <form action={action} className="space-y-4">
       <div className="space-y-2">
+        <Label htmlFor="accountType">I am registering as</Label>
+        <Select name="accountType" value={accountType} onValueChange={setAccountType}>
+          <SelectTrigger id="accountType"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="institution">Institution administrator</SelectItem>
+            <SelectItem value="lecturer">Individual lecturer</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">Lecturers can create courses, upload their students, and take attendance without registering a school.</p>
+      </div>
+      {accountType === "institution" && <div className="space-y-2">
         <Label htmlFor="institutionName">Institution name</Label>
         <div className="relative">
           <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -62,7 +74,7 @@ export function RegisterForm({
         {state.fieldErrors?.institutionName && (
           <p className="text-xs text-destructive">{state.fieldErrors.institutionName}</p>
         )}
-      </div>
+      </div>}
 
       <div className="space-y-2">
         <Label htmlFor="adminName">Your full name</Label>
@@ -202,7 +214,7 @@ export function RegisterForm({
 
       <Button type="submit" className="w-full" size="lg" disabled={pending}>
         {pending && <Loader2 className="animate-spin" />}
-        {pending ? "Creating institution…" : "Create institution account"}
+        {pending ? "Creating account…" : accountType === "lecturer" ? "Create lecturer account" : "Create institution account"}
       </Button>
 
       <p className="text-center text-sm text-muted-foreground">
