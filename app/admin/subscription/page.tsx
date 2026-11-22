@@ -238,8 +238,8 @@ export default async function AdminSubscriptionPage() {
 
             {!anyGatewayReady && (
               <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-[11px] text-warning">
-                Online payment is not available yet. The platform administrator must configure a
-                payment gateway before subscriptions can be purchased. No payment will be simulated.
+                Online gateway payments are unavailable. You can still choose bank transfer from a
+                plan card; transfers stay pending until the platform team confirms receipt.
               </div>
             )}
 

@@ -62,6 +62,22 @@ export async function requireInstitution(): Promise<AuthContext & { institutionI
   return ctx as AuthContext & { institutionId: string };
 }
 
+/** Institution admins and standalone lecturers can manage their own subscription. */
+export async function requireBillingAccount(): Promise<AuthContext & { institutionId: string }> {
+  const ctx = await requireAuth(["institution_admin", "lecturer"]);
+  if (!ctx.institutionId) redirect("/login");
+  if (ctx.role === "lecturer") {
+    const supabase = await createClient();
+    const { data: institution } = await supabase
+      .from("institutions")
+      .select("is_personal_workspace")
+      .eq("id", ctx.institutionId)
+      .maybeSingle();
+    if (!institution?.is_personal_workspace) redirect("/lecturer");
+  }
+  return ctx as AuthContext & { institutionId: string };
+}
+
 export function roleLabel(role: AppRole) {
   return {
     super_admin: "Super Administrator",

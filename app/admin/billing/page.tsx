@@ -115,7 +115,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     <div className="page-shell">
       <PageHeader
         title="Billing history"
-        description="Every subscription payment for your institution. Payments are verified with the gateway on the server before a subscription is activated."
+        description="Every subscription payment for your institution. Online payments are verified by the gateway; bank transfers are confirmed by the platform team."
         actions={
           <Button asChild variant="outline">
             <Link href="/admin/subscription">
@@ -134,10 +134,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
       {!anyGatewayReady && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            No payment gateway has credentials on this deployment. Ask the platform owner to enter
-            them under Platform &rarr; Payment gateways. No payment will be simulated.
-          </p>
+          <p>Online gateway payments are unavailable. You can still choose bank transfer from a plan card; transfers stay pending until the platform team confirms receipt.</p>
         </div>
       )}
 
@@ -175,7 +172,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       )}
                     </TableCell>
                     <TableCell className="text-sm">{plan?.name ?? "—"}</TableCell>
-                    <TableCell className="text-sm capitalize">{payment.gateway}</TableCell>
+                    <TableCell className="text-sm capitalize">{payment.gateway === "bank_transfer" ? "Bank transfer" : payment.gateway}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">
                       {formatNGN(payment.amount)}
                     </TableCell>
@@ -199,7 +196,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      {payment.status !== "success" && (
+                      {payment.status !== "success" && payment.gateway !== "bank_transfer" && (
                         <VerifyPaymentButton reference={payment.reference} />
                       )}
                     </TableCell>
@@ -226,11 +223,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
       <div className="mt-6 flex items-start gap-3 rounded-xl border bg-muted/30 p-4 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          A payment is only marked successful after the server verifies it directly with the
-          gateway. Redirect results and webhook payloads are never trusted on their own. If a
-          payment looks stuck, use Verify to re-check it with the gateway.
-        </p>
+        <p>Online payments are marked successful only after server-side gateway verification. Bank transfers remain pending until the platform team confirms receipt.</p>
       </div>
     </div>
   );

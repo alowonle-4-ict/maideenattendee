@@ -2,11 +2,37 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, RefreshCw, XCircle } from "lucide-react";
+import { BadgeCheck, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { cancelSubscriptionRenewal, verifyPayment } from "@/lib/actions/billing";
+import { cancelSubscriptionRenewal, confirmBankTransfer, verifyPayment } from "@/lib/actions/billing";
+
+export function ConfirmBankTransferButton({ reference }: { reference: string }) {
+  const router = useRouter();
+  const [pending, startTransition] = React.useTransition();
+  return (
+    <Button
+      size="sm"
+      disabled={pending}
+      onClick={() => {
+        if (!window.confirm("Confirm that this bank transfer has arrived in the Moniepoint account? This will activate the subscription.")) return;
+        startTransition(async () => {
+          const result = await confirmBankTransfer(reference);
+          if (result.ok) {
+            toast.success(result.message ?? "Transfer confirmed.");
+            router.refresh();
+          } else {
+            toast.error(result.message ?? "Could not confirm transfer.");
+          }
+        });
+      }}
+    >
+      {pending ? <Loader2 className="animate-spin" /> : <BadgeCheck />}
+      {pending ? "Confirming…" : "Confirm received"}
+    </Button>
+  );
+}
 
 export function VerifyPaymentButton({ reference }: { reference: string }) {
   const router = useRouter();

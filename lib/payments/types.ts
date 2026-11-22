@@ -1,4 +1,5 @@
 export type GatewayName = "paystack" | "flutterwave";
+export type PaymentMethod = GatewayName | "bank_transfer";
 
 export type GatewayPaymentState = "success" | "pending" | "failed" | "abandoned" | "unknown";
 
@@ -18,7 +19,7 @@ export interface InitializePaymentResult {
 }
 
 export interface VerifiedPayment {
-  gateway: GatewayName;
+  gateway: PaymentMethod;
   reference: string;
   gatewayReference: string | null;
   amountNgn: number;

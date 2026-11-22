@@ -62,6 +62,14 @@ export async function GET(request: NextRequest) {
     return backToBilling(request, { payment: "success", reference });
   }
 
+  if (payment.gateway === "bank_transfer") {
+    return backToBilling(request, {
+      payment: "pending",
+      reference,
+      reason: "Bank transfers are confirmed manually after funds are received.",
+    });
+  }
+
   try {
     const verified = await verifyGatewayPayment(gateway, reference);
     const result = await settlePayment(verified);

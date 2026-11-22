@@ -12,7 +12,7 @@ export default async function LecturerLayout({
   const supabase = await createClient();
   const { data: institution } = await supabase
     .from("institutions")
-    .select("name, logo_url")
+    .select("name, logo_url, is_personal_workspace")
     .eq("id", ctx.institutionId ?? "")
     .maybeSingle();
 
@@ -27,7 +27,15 @@ export default async function LecturerLayout({
       }}
       institutionName={institution?.name ?? "Institution"}
       institutionLogoUrl={institution?.logo_url ?? null}
-      groups={NAVIGATION.lecturer}
+      groups={
+        institution?.is_personal_workspace
+          ? NAVIGATION.lecturer.map((group) =>
+              group.title === "Account"
+                ? { ...group, items: [...group.items, { label: "Subscription", href: "/lecturer/subscription", icon: "CreditCard" }] }
+                : group
+            )
+          : NAVIGATION.lecturer
+      }
       profileHref="/lecturer/profile"
     >
       {children}

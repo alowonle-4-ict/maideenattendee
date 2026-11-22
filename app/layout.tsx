@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaInstallPrompt } from "@/components/pwa/install-prompt";
 import { PwaRegister } from "@/components/pwa-register";
+import { WhatsAppChat } from "@/components/marketing/whatsapp-chat";
 import { cn } from "@/lib/utils";
 
 import "./globals.css";
@@ -57,6 +58,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <WhatsAppChat />
           <Toaster richColors closeButton position="top-center" />
           <PwaRegister />
           <PwaInstallPrompt />

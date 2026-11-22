@@ -3,7 +3,7 @@
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 
-import { requireAuth, requireInstitution } from "@/lib/auth";
+import { requireAuth, requireBillingAccount } from "@/lib/auth";
 import { env } from "@/lib/env";
 import {
   getGatewayAvailability,
@@ -11,7 +11,7 @@ import {
   settlePayment,
   verifyGatewayPayment,
 } from "@/lib/payments";
-import { PaymentGatewayError, type GatewayName } from "@/lib/payments/types";
+import { PaymentGatewayError, type GatewayName, type VerifiedPayment } from "@/lib/payments/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/utils";
@@ -44,7 +44,7 @@ export async function startCheckout(
   planId: string,
   gateway: GatewayName
 ): Promise<CheckoutResult> {
-  const ctx = await requireInstitution();
+  const ctx = await requireBillingAccount();
 
   if (!isUuid(planId)) return { ok: false, message: "Choose a valid subscription plan." };
   if (!GATEWAYS.includes(gateway)) return { ok: false, message: "Unsupported payment gateway." };
@@ -160,8 +160,48 @@ export async function startCheckout(
   }
 }
 
+export async function startBankTransfer(planId: string): Promise<CheckoutResult & { reference?: string; amount?: number }> {
+  const ctx = await requireBillingAccount();
+  if (!isUuid(planId)) return { ok: false, message: "Choose a valid subscription plan." };
+  const supabase = await createClient();
+  const { data: plan } = await supabase
+    .from("subscription_plans")
+    .select("id, name, slug, price_ngn, is_active")
+    .eq("id", planId)
+    .maybeSingle();
+  if (!plan || !plan.is_active) return { ok: false, message: "This plan is no longer available. Refresh and try again." };
+  const amount = Number(plan.price_ngn);
+  if (amount <= 0) return { ok: false, message: "This plan does not require payment." };
+  const email = ctx.profile?.email ?? ctx.user.email;
+  if (!email) return { ok: false, message: "Your account has no email address." };
+
+  const admin = createAdminClient();
+  const reference = paymentReference();
+  const { error } = await admin.from("payments").insert({
+    institution_id: ctx.institutionId,
+    plan_id: plan.id,
+    amount,
+    currency: "NGN",
+    gateway: "bank_transfer",
+    reference,
+    status: "pending",
+    customer_email: email,
+    channel: "bank transfer",
+    metadata: {
+      plan_slug: plan.slug,
+      plan_name: plan.name,
+      initiated_by: ctx.user.id,
+      payment_instructions: "Awaiting manual bank transfer confirmation",
+    },
+  });
+  if (error) return { ok: false, message: error.message };
+  revalidateBilling();
+  return { ok: true, message: "Transfer details are ready. Your plan activates after the transfer is confirmed.", reference, amount };
+}
+
 export async function verifyPayment(reference: string): Promise<ActionState> {
-  const ctx = await requireAuth(["institution_admin", "super_admin"]);
+  const ctx = await requireAuth(["institution_admin", "super_admin", "lecturer"]);
+  if (ctx.role === "lecturer") await requireBillingAccount();
   if (!reference.trim()) return { ok: false, message: "Payment reference is required." };
 
   let admin;
@@ -181,11 +221,18 @@ export async function verifyPayment(reference: string): Promise<ActionState> {
     .maybeSingle();
 
   if (!payment) return { ok: false, message: "Payment record not found." };
+  if (ctx.role === "lecturer" && (!ctx.institutionId || payment.institution_id !== ctx.institutionId)) {
+    return { ok: false, message: "You do not have access to this payment." };
+  }
   if (ctx.role === "institution_admin" && payment.institution_id !== ctx.institutionId) {
     return { ok: false, message: "You do not have access to this payment." };
   }
   if (payment.status === "success") {
     return { ok: true, message: "This payment is already confirmed." };
+  }
+
+  if (payment.gateway === "bank_transfer") {
+    return { ok: false, message: "Bank transfers are confirmed manually after funds are received." };
   }
 
   try {
@@ -204,8 +251,50 @@ export async function verifyPayment(reference: string): Promise<ActionState> {
   }
 }
 
+export async function confirmBankTransfer(reference: string): Promise<ActionState> {
+  const ctx = await requireAuth(["super_admin"]);
+  const normalized = reference.trim();
+  if (!normalized) return { ok: false, message: "Payment reference is required." };
+  const admin = createAdminClient();
+  const { data: payment } = await admin
+    .from("payments")
+    .select("id, institution_id, amount, currency, gateway, status, reference")
+    .eq("reference", normalized)
+    .maybeSingle();
+  if (!payment) return { ok: false, message: "Payment record not found." };
+  if (payment.gateway !== "bank_transfer") return { ok: false, message: "This payment is not a bank transfer." };
+  if (payment.status === "success") return { ok: true, message: "This transfer was already confirmed." };
+  if (payment.status !== "pending") return { ok: false, message: "Only pending bank transfers can be confirmed." };
+
+  const verified: VerifiedPayment = {
+    gateway: "bank_transfer",
+    reference: payment.reference,
+    gatewayReference: null,
+    amountNgn: Number(payment.amount),
+    currency: payment.currency,
+    state: "success",
+    channel: "manual bank transfer",
+    paidAt: new Date().toISOString(),
+    failureReason: null,
+    raw: { confirmed_by: ctx.user.id },
+  };
+  const result = await settlePayment(verified);
+  if (!result.ok) return { ok: false, message: result.message };
+  await admin.from("audit_logs").insert({
+    institution_id: payment.institution_id,
+    actor_id: ctx.user.id,
+    actor_email: ctx.profile?.email ?? ctx.user.email,
+    action: "bank_transfer_manually_confirmed",
+    entity_type: "payment",
+    entity_id: payment.id,
+    metadata: { reference: payment.reference, amount: payment.amount },
+  });
+  revalidateBilling();
+  return { ok: true, message: result.message };
+}
+
 export async function cancelSubscriptionRenewal(): Promise<ActionState> {
-  const { institutionId } = await requireInstitution();
+  const { institutionId } = await requireBillingAccount();
   const supabase = await createClient();
   const admin = createAdminClient();
 

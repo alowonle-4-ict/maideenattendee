@@ -45,7 +45,7 @@ const FAQS = [
   },
   {
     q: "Which payment methods are supported?",
-    a: "Paystack and Flutterwave, in Nigerian Naira. Both gateways are verified server-side before a subscription is activated.",
+    a: "Pay by bank transfer to Moniepoint or use an available online gateway. Bank transfers are confirmed by the platform team before a subscription is activated.",
   },
   {
     q: "Can we pay per semester?",

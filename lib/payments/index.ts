@@ -285,7 +285,7 @@ export async function settlePayment(verified: VerifiedPayment): Promise<Settleme
 
   await admin.from("audit_logs").insert({
     institution_id: payment.institution_id,
-    actor_email: `gateway:${verified.gateway}`,
+    actor_email: verified.gateway === "bank_transfer" ? "bank_transfer_manual_review" : `gateway:${verified.gateway}`,
     action: "subscription_payment_confirmed",
     entity_type: "payment",
     entity_id: payment.id,
@@ -294,6 +294,7 @@ export async function settlePayment(verified: VerifiedPayment): Promise<Settleme
       plan: plan.name,
       amount: verified.amountNgn,
       gateway: verified.gateway,
+      verification_method: verified.gateway === "bank_transfer" ? "manual_bank_transfer" : "gateway",
       subscription_id: subscriptionId,
     },
   });

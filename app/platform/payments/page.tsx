@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Receipt, Search } from "lucide-react";
 
-import { VerifyPaymentButton } from "@/components/billing/billing-actions";
+import { ConfirmBankTransferButton, VerifyPaymentButton } from "@/components/billing/billing-actions";
 import { EmptyState, PageHeader, StatCard } from "@/components/dashboard/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { formatDateTime, formatNGN, formatNumber } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 const STATUSES = ["pending", "success", "failed", "abandoned", "refunded"] as const;
-const GATEWAYS = ["paystack", "flutterwave"] as const;
+const GATEWAYS = ["paystack", "flutterwave", "bank_transfer"] as const;
 
 const statusBadge: Record<
   string,
@@ -118,12 +118,12 @@ export default async function PlatformPaymentsPage({ searchParams }: PageProps) 
       <PageHeader
         eyebrow="Revenue"
         title="Payments"
-        description="Only payments confirmed by the gateway are counted as revenue. Use Verify to re-check a transaction server-side."
+        description="Gateway payments are verified server-side. Bank transfers remain pending until an administrator confirms receipt."
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
-          label="Verified revenue"
+          label="Confirmed revenue"
           value={formatNGN(lifetime, true)}
           hint={`${formatNumber(allSuccess?.length ?? 0)} successful payments`}
           icon={Receipt}
@@ -235,7 +235,7 @@ export default async function PlatformPaymentsPage({ searchParams }: PageProps) 
                   </TableCell>
                   <TableCell className="text-sm">{payment.plan?.name ?? "—"}</TableCell>
                   <TableCell className="text-sm capitalize">
-                    {payment.gateway}
+                    {payment.gateway === "bank_transfer" ? "Bank transfer" : payment.gateway}
                     {payment.channel && (
                       <p className="text-[11px] capitalize text-muted-foreground">
                         {payment.channel}
@@ -267,11 +267,13 @@ export default async function PlatformPaymentsPage({ searchParams }: PageProps) 
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end">
-                      {payment.status === "success" ? (
-                        <Badge variant="success">Verified</Badge>
-                      ) : (
+                      {payment.gateway === "bank_transfer" && payment.status === "pending" ? (
+                        <ConfirmBankTransferButton reference={payment.reference} />
+                      ) : payment.status === "success" ? (
+                        <Badge variant="success">Confirmed</Badge>
+                      ) : payment.gateway !== "bank_transfer" ? (
                         <VerifyPaymentButton reference={payment.reference} />
-                      )}
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -282,7 +284,7 @@ export default async function PlatformPaymentsPage({ searchParams }: PageProps) 
           <EmptyState
             icon={Receipt}
             title="No payments match"
-            description="Payments appear here after an institution starts a checkout with Paystack or Flutterwave."
+            description="Payments appear here after an institution starts a subscription checkout."
             action={
               <Button asChild variant="outline">
                 <Link href="/platform/payments">Clear filters</Link>
