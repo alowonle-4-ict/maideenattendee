@@ -166,7 +166,7 @@ begin
   ) values (
     v_session.institution_id, v_session.id, v_student.id, v_session.course_id,
     v_uid, v_status, 'qr', now(), p_local_scanned_at,
-    p_client_tx_id, case when v_is_offline then 'offline' else 'online' end,
+    p_client_tx_id, case when v_is_offline then 'offline'::public.sync_source else 'online'::public.sync_source end,
     p_device_info, true
   )
   on conflict (attendance_session_id, student_id) do nothing
