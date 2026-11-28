@@ -293,6 +293,150 @@ export async function confirmBankTransfer(reference: string): Promise<ActionStat
   return { ok: true, message: result.message };
 }
 
+/**
+ * Super admin clears an account without an online payment: money received offline
+ * (cash, direct transfer, cheque) or access granted free of charge. A payment record is
+ * written and settled through the normal path, so the subscription, revenue figures,
+ * notifications and audit trail stay consistent with gateway payments.
+ */
+export async function clearAccountPayment(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const ctx = await requireAuth(["super_admin"]);
+
+  const institutionId = String(formData.get("institution_id") ?? "");
+  const planId = String(formData.get("plan_id") ?? "");
+  const rawAmount = String(formData.get("amount") ?? "").replace(/,/g, "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+
+  if (!isUuid(institutionId)) return { ok: false, message: "Account not found." };
+  if (!isUuid(planId)) return { ok: false, message: "Choose a plan to activate.", fieldErrors: { plan_id: "Choose a plan" } };
+  const amount = rawAmount === "" ? NaN : Number(rawAmount);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100_000_000) {
+    return { ok: false, message: "Enter the amount received in naira (0 if access is free).", fieldErrors: { amount: "Enter 0 or more" } };
+  }
+  if (note.length > 300) {
+    return { ok: false, message: "Keep the note under 300 characters.", fieldErrors: { note: "Too long" } };
+  }
+
+  const admin = createAdminClient();
+  const [{ data: institution }, { data: plan }] = await Promise.all([
+    admin
+      .from("institutions")
+      .select("id, name, email, status, is_personal_workspace")
+      .eq("id", institutionId)
+      .maybeSingle(),
+    admin.from("subscription_plans").select("id, name, slug, price_ngn").eq("id", planId).maybeSingle(),
+  ]);
+  if (!institution) return { ok: false, message: "Account not found." };
+  if (!plan) return { ok: false, message: "That plan no longer exists." };
+
+  const roundedAmount = Math.round(amount * 100) / 100;
+  const waived = roundedAmount === 0;
+  const reference = paymentReference();
+
+  const { data: payment, error: insertError } = await admin
+    .from("payments")
+    .insert({
+      institution_id: institution.id,
+      plan_id: plan.id,
+      amount: roundedAmount,
+      currency: "NGN",
+      // The payment_gateway enum has no "manual" value; offline clearances are recorded
+      // as bank transfers and flagged in channel and metadata.
+      gateway: "bank_transfer",
+      reference,
+      status: "pending",
+      customer_email: institution.email || ctx.profile?.email || ctx.user.email || "platform@maideenattendee",
+      channel: waived ? "manual clearance (waived)" : "manual clearance",
+      metadata: {
+        plan_slug: plan.slug,
+        plan_name: plan.name,
+        plan_price: Number(plan.price_ngn),
+        manual_clearance: true,
+        waived,
+        note: note || null,
+        cleared_by: ctx.user.id,
+        cleared_by_email: ctx.profile?.email ?? ctx.user.email,
+      },
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !payment) {
+    return { ok: false, message: insertError?.message ?? "Could not record the clearance." };
+  }
+
+  const result = await settlePayment({
+    gateway: "bank_transfer",
+    reference,
+    gatewayReference: null,
+    amountNgn: roundedAmount,
+    currency: "NGN",
+    state: "success",
+    channel: waived ? "manual clearance (waived)" : "manual clearance",
+    paidAt: new Date().toISOString(),
+    failureReason: null,
+    raw: { cleared_by: ctx.user.id },
+  });
+
+  if (!result.ok) {
+    await admin
+      .from("payments")
+      .update({ status: "failed", failure_reason: result.message })
+      .eq("id", payment.id);
+    return { ok: false, message: result.message };
+  }
+
+  await admin.from("audit_logs").insert({
+    institution_id: institution.id,
+    actor_id: ctx.user.id,
+    actor_email: ctx.profile?.email ?? ctx.user.email,
+    action: waived ? "payment_manually_waived" : "payment_manually_cleared",
+    entity_type: "payment",
+    entity_id: payment.id,
+    metadata: { reference, plan: plan.name, amount: roundedAmount, note: note || null },
+  });
+
+  // Settlement notifies institution admins; a personal lecturer workspace has none, so tell the lecturer.
+  if (institution.is_personal_workspace) {
+    try {
+      const { data: lecturers } = await admin
+        .from("user_roles")
+        .select("user_id")
+        .eq("institution_id", institution.id)
+        .eq("role", "lecturer");
+      if (lecturers && lecturers.length > 0) {
+        await admin.from("notifications").insert(
+          lecturers.map((row) => ({
+            institution_id: institution.id,
+            user_id: row.user_id,
+            title: "Subscription activated",
+            body: `Your ${plan.name} plan has been activated by the platform administrator. Reference ${reference}.`,
+            type: "billing",
+            link: "/lecturer/subscription",
+          }))
+        );
+      }
+    } catch {
+      // Notifications are best-effort; the clearance is already recorded.
+    }
+  }
+
+  revalidateBilling();
+  revalidatePath(`/platform/institutions/${institution.id}`);
+  revalidatePath("/lecturer/subscription");
+  revalidatePath("/lecturer/billing");
+
+  return {
+    ok: true,
+    message: `${institution.name} is cleared on the ${plan.name} plan${
+      waived ? " (payment waived)" : ` (₦${roundedAmount.toLocaleString("en-NG")} recorded)`
+    }. The subscription is now active.`,
+  };
+}
+
 export async function cancelSubscriptionRenewal(): Promise<ActionState> {
   const { institutionId } = await requireBillingAccount();
   const supabase = await createClient();

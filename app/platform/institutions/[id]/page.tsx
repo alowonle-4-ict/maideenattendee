@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { InstitutionActions } from "@/components/platform/actions";
+import { ClearPaymentDialog } from "@/components/platform/clear-payment-dialog";
 import {
   EmptyState,
   PageHeader,
@@ -91,6 +92,7 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
     { data: adminRoles },
     { data: payments },
     { data: auditLogs },
+    { data: planRows },
   ] = await Promise.all([
     supabase
       .from("institution_settings")
@@ -102,7 +104,7 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
     supabase
       .from("subscriptions")
       .select(
-        "id, status, starts_at, ends_at, trial_ends_at, auto_renew, cancelled_at, plan:subscription_plans(name, price_ngn, billing_cycle, max_students, max_lecturers, max_courses)"
+        "id, plan_id, status, starts_at, ends_at, trial_ends_at, auto_renew, cancelled_at, plan:subscription_plans(name, price_ngn, billing_cycle, max_students, max_lecturers, max_courses)"
       )
       .eq("institution_id", id)
       .in("status", ["trialing", "active", "past_due"])
@@ -140,7 +142,7 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
       .eq("role", "institution_admin"),
     supabase
       .from("payments")
-      .select("id, reference, amount, gateway, status, created_at, plan:subscription_plans(name)")
+      .select("id, reference, amount, gateway, channel, status, created_at, plan:subscription_plans(name)")
       .eq("institution_id", id)
       .order("created_at", { ascending: false })
       .limit(8),
@@ -150,7 +152,19 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
       .eq("institution_id", id)
       .order("created_at", { ascending: false })
       .limit(8),
+    supabase
+      .from("subscription_plans")
+      .select("id, name, price_ngn, duration_days, is_active, sort_order")
+      .order("sort_order"),
   ]);
+
+  const clearancePlans = (planRows ?? []).map((row) => ({
+    id: row.id as string,
+    name: row.name as string,
+    price_ngn: Number(row.price_ngn),
+    duration_days: Number(row.duration_days),
+    is_active: row.is_active !== false,
+  }));
 
   const adminIds = (adminRoles ?? []).map((row) => row.user_id);
   const { data: admins } = adminIds.length
@@ -186,6 +200,12 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
               id={institution.id}
               name={institution.name}
               status={institution.status}
+            />
+            <ClearPaymentDialog
+              institutionId={institution.id}
+              institutionName={institution.name}
+              plans={clearancePlans}
+              defaultPlanId={subscription?.plan_id ?? null}
             />
           </>
         }
@@ -369,7 +389,10 @@ export default async function PlatformInstitutionDetailPage({ params }: PageProp
                           {payment.reference}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                          {payment.gateway} · {formatDate(payment.created_at)}
+                          {payment.channel?.startsWith("manual clearance")
+                            ? payment.channel
+                            : payment.gateway}{" "}
+                          · {formatDate(payment.created_at)}
                         </p>
                       </TableCell>
                       <TableCell className="text-sm">{paymentPlan?.name ?? "—"}</TableCell>
