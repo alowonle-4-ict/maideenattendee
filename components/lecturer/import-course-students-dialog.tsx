@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ActionState } from "@/lib/actions/admin";
-import { importCourseStudentsAction } from "@/lib/actions/course-import";
+import { importCourseStudentsAction, importLecturerStudentsAction } from "@/lib/actions/course-import";
 
 type ImportData = {
   enrolled: number;
@@ -29,18 +29,22 @@ type ImportData = {
   errors: string[];
 };
 
+/**
+ * With a course: imports into that course (a Course Code column is optional).
+ * Without one: each row's Course Code picks which of the lecturer's own courses to enrol into.
+ */
 export function ImportCourseStudentsDialog({
   courseId,
   courseCode,
 }: {
-  courseId: string;
-  courseCode: string;
+  courseId?: string;
+  courseCode?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [showForm, setShowForm] = React.useState(true);
   const [fileName, setFileName] = React.useState("");
-  const [state, action, pending] = React.useActionState(importCourseStudentsAction, {
+  const [state, action, pending] = React.useActionState(courseId ? importCourseStudentsAction : importLecturerStudentsAction, {
     ok: false,
   } as ActionState);
 
@@ -70,7 +74,7 @@ export function ImportCourseStudentsDialog({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `maideenattendee-${courseCode}-students.csv`;
+    link.download = `maideenattendee-${courseCode ?? "my-courses"}-students.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -88,22 +92,25 @@ export function ImportCourseStudentsDialog({
     >
       <DialogTrigger asChild>
         <Button variant="outline">
-          <FileUp /> Import students
+          <FileUp /> {courseId ? "Import students" : "Bulk upload students"}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Import students into {courseCode}</DialogTitle>
+          <DialogTitle>
+            {courseCode ? `Import students into ${courseCode}` : "Bulk upload students into your courses"}
+          </DialogTitle>
           <DialogDescription>
-            Upload an Excel or CSV file with Matric No, Full Name and Password. New
-            students get an account and a permanent QR credential; existing students
-            are enrolled without changing their password.
+            Upload an Excel or CSV file with Matric No, Full Name, Password
+            {courseId ? "" : " and Course Code"}. New students get an account and a
+            permanent QR credential; existing students are enrolled without changing
+            their password.
           </DialogDescription>
         </DialogHeader>
 
         {!data || showForm ? (
           <form action={action} className="space-y-4">
-            <input type="hidden" name="course_id" value={courseId} />
+            {courseId && <input type="hidden" name="course_id" value={courseId} />}
 
             <div className="space-y-1.5">
               <Label htmlFor="course-students-file">Excel workbook or CSV</Label>
@@ -120,10 +127,19 @@ export function ImportCourseStudentsDialog({
 
             <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">Expected columns</p>
-              <p className="mt-1 font-mono text-[11px]">Matric No · Full Name · Password</p>
+              <p className="mt-1 font-mono text-[11px]">
+                Matric No · Full Name · Password · Course Code{courseId ? " (optional)" : ""}
+              </p>
               <p className="mt-1">
-                All three columns are required for new students. Existing matric numbers
-                are matched and enrolled using their current password.
+                Password is required for new students. Existing matric numbers are matched
+                and enrolled using their current password.
+              </p>
+              <p className="mt-1">
+                {courseId
+                  ? `Leave Course Code empty to enrol into ${courseCode}, or enter another of your course codes. `
+                  : "Course Code must be one of your own courses. "}
+                List several codes in one cell, e.g. <span className="font-mono">CSC101, CSC102</span>,
+                or repeat the student on another row. Codes for courses you do not teach are rejected.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button asChild type="button" variant="outline" size="sm">

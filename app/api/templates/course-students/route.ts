@@ -19,10 +19,11 @@ export async function GET() {
     { header: "Matric No", key: "matric_no", width: 26 },
     { header: "Full Name", key: "full_name", width: 36 },
     { header: "Password", key: "password", width: 26 },
+    { header: "Course Code", key: "course_code", width: 24 },
   ];
 
-  sheet.addRow({ matric_no: "2023/CSC/041", full_name: "Amina Bello", password: "Student#2026" });
-  sheet.addRow({ matric_no: "2023/CSC/017", full_name: "Chinedu Okafor", password: "Student#2026" });
+  sheet.addRow({ matric_no: "2023/CSC/041", full_name: "Amina Bello", password: "Student#2026", course_code: "CSC101, CSC102" });
+  sheet.addRow({ matric_no: "2023/CSC/017", full_name: "Chinedu Okafor", password: "Student#2026", course_code: "CSC101" });
 
   const header = sheet.getRow(1);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };

@@ -5,7 +5,17 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireAuth, requireInstitution } from "@/lib/auth";
-import { readTabularFile, type ImportRow } from "@/lib/import-parse";
+import {
+  COURSE_CODE_KEYS,
+  courseKey,
+  enrolStudents,
+  loadInstitutionCourses,
+  perCourseSummary,
+  splitCourseCodes,
+  type EnrolCourse,
+  type EnrolEntry,
+} from "@/lib/enrolment";
+import { pickValue, readTabularFile, type ImportRow } from "@/lib/import-parse";
 import { provisionUser, randomPassword, temporaryEmail } from "@/lib/provisioning";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -1071,7 +1081,7 @@ export async function importStudentsAction(
 
   if (records.length === 0) {
     return fail(
-      "No usable rows found. Required columns: full_name, matric_number. Optional: email, phone, department_code, password."
+      "No usable rows found. Required columns: full_name, matric_number. Optional: email, phone, department_code, course_code, password."
     );
   }
   if (records.length > 1000) {
@@ -1079,51 +1089,60 @@ export async function importStudentsAction(
   }
 
   const admin = createAdminClient();
-  const capacityInfo = await capacity("students");
-  if (!capacityInfo.allowed) {
-    return fail(capacityInfo.message ?? "Student limit reached.");
-  }
 
-  const remaining =
-    capacityInfo.limit != null && capacityInfo.count != null
-      ? capacityInfo.limit - capacityInfo.count
-      : records.length;
-
-  if (records.length > remaining) {
-    return fail(
-      `This import has ${records.length} students but your plan only allows ${remaining} more. Upgrade or reduce the file.`
-    );
-  }
-
-  const { data: institution } = await admin
-    .from("institutions")
-    .select("slug")
-    .eq("id", institutionId)
-    .maybeSingle();
-
-  const [{ data: departments }, { data: existingProfiles }] = await Promise.all([
-    admin.from("departments").select("id, code").eq("institution_id", institutionId),
-    admin
-      .from("profiles")
-      .select("email, matric_number")
-      .eq("institution_id", institutionId)
-      .not("matric_number", "is", null),
-  ]);
+  const [{ data: institution }, { data: departments }, { data: existingProfiles }, courses] =
+    await Promise.all([
+      admin.from("institutions").select("slug").eq("id", institutionId).maybeSingle(),
+      admin.from("departments").select("id, code").eq("institution_id", institutionId),
+      admin
+        .from("profiles")
+        .select("id, email, matric_number, is_active")
+        .eq("institution_id", institutionId)
+        .not("matric_number", "is", null),
+      loadInstitutionCourses(admin, institutionId),
+    ]);
 
   const departmentByCode = new Map<string, string>();
   (departments ?? []).forEach((department) => {
     departmentByCode.set(String(department.code).toUpperCase(), department.id as string);
   });
 
-  const existingMatric = new Set(
-    (existingProfiles ?? []).map((profile) => String(profile.matric_number).toLowerCase())
-  );
+  const profileByMatric = new Map<string, { id: string; is_active: boolean }>();
+  (existingProfiles ?? []).forEach((profile) => {
+    profileByMatric.set(String(profile.matric_number).toLowerCase(), {
+      id: profile.id as string,
+      is_active: profile.is_active !== false,
+    });
+  });
   const existingEmails = new Set(
     (existingProfiles ?? []).map((profile) => String(profile.email).toLowerCase())
   );
 
+  // Plan limits apply to new accounts only; existing students listed for enrolment do not count.
+  const newMatrics = new Set(
+    records
+      .map((record) => (record.matric_number || record.matric || "").trim().toLowerCase())
+      .filter((matric) => matric && !profileByMatric.has(matric))
+  );
+  if (newMatrics.size > 0) {
+    const capacityInfo = await capacity("students");
+    if (!capacityInfo.allowed) {
+      return fail(capacityInfo.message ?? "Student limit reached.");
+    }
+    const remaining =
+      capacityInfo.limit != null && capacityInfo.count != null
+        ? capacityInfo.limit - capacityInfo.count
+        : newMatrics.size;
+    if (newMatrics.size > remaining) {
+      return fail(
+        `This import creates ${newMatrics.size} new students but your plan only allows ${remaining} more. Upgrade or reduce the file.`
+      );
+    }
+  }
+
   const credentials: { name: string; matric: string; email: string; password: string }[] = [];
   const errors: string[] = [];
+  const entries: EnrolEntry[] = [];
   let created = 0;
 
   for (let index = 0; index < records.length; index += 1) {
@@ -1136,8 +1155,23 @@ export async function importStudentsAction(
       errors.push(`${rowLabel}: name and matric number are required.`);
       continue;
     }
-    if (existingMatric.has(matric.toLowerCase())) {
-      errors.push(`${rowLabel}: ${matric} already exists.`);
+
+    const targets: EnrolCourse[] = [];
+    for (const code of splitCourseCodes(pickValue(record, COURSE_CODE_KEYS))) {
+      const course = courses.get(courseKey(code));
+      if (course) targets.push(course);
+      else errors.push(`${rowLabel}: course ${code} was not found in your institution.`);
+    }
+
+    const existing = profileByMatric.get(matric.toLowerCase());
+    if (existing) {
+      if (targets.length === 0) {
+        errors.push(`${rowLabel}: ${matric} already exists.`);
+      } else if (!existing.is_active) {
+        errors.push(`${rowLabel}: ${matric} belongs to a deactivated account and was not enrolled.`);
+      } else {
+        targets.forEach((course) => entries.push({ label: rowLabel, studentId: existing.id, course }));
+      }
       continue;
     }
 
@@ -1171,10 +1205,11 @@ export async function importStudentsAction(
         token: randomBytes(24).toString("hex"),
       });
 
-      existingMatric.add(matric.toLowerCase());
+      profileByMatric.set(matric.toLowerCase(), { id: userId, is_active: true });
       existingEmails.add(email.toLowerCase());
       credentials.push({ name: fullName, matric, email, password });
       created += 1;
+      targets.forEach((course) => entries.push({ label: rowLabel, studentId: userId, course }));
     } catch (error) {
       errors.push(
         `${rowLabel}: ${error instanceof Error ? error.message : "could not create account"}`
@@ -1182,19 +1217,36 @@ export async function importStudentsAction(
     }
   }
 
+  const enrolment = await enrolStudents(admin, institutionId, entries);
+  errors.push(...enrolment.errors);
+  const { enrolled, alreadyRegistered } = enrolment;
+
   await audit("students_imported", "institution", institutionId, {
     created,
+    enrolled,
+    already_registered: alreadyRegistered,
+    course_codes: Array.from(enrolment.perCourse.keys()),
     failed: errors.length,
   });
   revalidatePath("/admin/students");
+  revalidatePath("/admin/registrations");
+  revalidatePath("/lecturer/students");
+
+  const enrolledText =
+    enrolled > 0
+      ? ` ${enrolled} course enrolment${enrolled === 1 ? "" : "s"} made (${perCourseSummary(enrolment.perCourse)}).`
+      : "";
+  const alreadyText = alreadyRegistered > 0 ? ` ${alreadyRegistered} already registered.` : "";
 
   return {
-    ok: created > 0,
-    message: `Imported ${created} of ${records.length} students.${
-      errors.length ? ` ${errors.length} row${errors.length === 1 ? "" : "s"} skipped.` : ""
+    ok: created > 0 || enrolled > 0,
+    message: `Created ${created} new student${created === 1 ? "" : "s"}.${enrolledText}${alreadyText}${
+      errors.length ? ` ${errors.length} problem${errors.length === 1 ? "" : "s"} found.` : ""
     }`,
     data: {
       created,
+      enrolled,
+      alreadyRegistered,
       failed: errors.length,
       credentials,
       errors: errors.slice(0, 30),

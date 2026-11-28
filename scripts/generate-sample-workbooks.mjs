@@ -67,9 +67,12 @@ async function buildAdminWorkbook() {
     { header: "email", key: "email", width: 34 },
     { header: "phone", key: "phone", width: 18 },
     { header: "department_code", key: "department_code", width: 20 },
+    { header: "course_code", key: "course_code", width: 22 },
     { header: "password", key: "password", width: 20 },
   ];
-  STUDENTS.forEach((student) => sheet.addRow(student));
+  STUDENTS.forEach((student, index) =>
+    sheet.addRow({ ...student, course_code: index % 3 === 0 ? "CSC101, CSC102" : "CSC101" })
+  );
   styleHeader(sheet);
 
   addInstructions(workbook, [
@@ -79,6 +82,7 @@ async function buildAdminWorkbook() {
     ["email — optional. Leave blank to generate a temporary address from the matric number."],
     ["phone — optional."],
     ["department_code — optional, but must match an existing department code in your institution."],
+    ["course_code — optional. Enrols the student into that course. List several as \"CSC101, CSC102\". A student who already exists is enrolled rather than skipped."],
     ["password — optional. Minimum 8 characters. Leave blank to generate a temporary password."],
     [""],
     ["Importing this file creates accounts, issues permanent QR credentials, and lists the credentials once so you can share them securely."],
@@ -97,12 +101,14 @@ async function buildCourseWorkbook() {
     { header: "Matric No", key: "matric_no", width: 24 },
     { header: "Full Name", key: "full_name", width: 32 },
     { header: "Password", key: "password", width: 20 },
+    { header: "Course Code", key: "course_code", width: 22 },
   ];
-  STUDENTS.slice(0, 8).forEach((student) =>
+  STUDENTS.slice(0, 8).forEach((student, index) =>
     sheet.addRow({
       matric_no: student.matric_number,
       full_name: student.full_name,
       password: student.password,
+      course_code: index % 3 === 0 ? "CSC101, CSC102" : "CSC101",
     })
   );
   styleHeader(sheet);
@@ -112,8 +118,9 @@ async function buildCourseWorkbook() {
     ["Matric No — required. Existing students are matched by this value and enrolled."],
     ["Full Name — required."],
     ["Password — required for new accounts, minimum 8 characters. Existing students keep their current password."],
+    ["Course Code — the course to enrol the student into. It must be one of YOUR courses; codes for courses you do not teach are rejected. List several as \"CSC101, CSC102\" or repeat the student on another row. When uploading from a course page, leave it empty to use that course."],
     [""],
-    ["Only students on this sheet are enrolled in the course. Lecturers cannot mark attendance for a student who is not registered."],
+    ["Only students on this sheet are enrolled. Lecturers cannot mark attendance for a student who is not registered."],
   ]);
 
   await workbook.xlsx.writeFile(path.join(OUT_DIR, "course-students-sample.xlsx"));

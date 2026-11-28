@@ -1,6 +1,7 @@
 import { Users } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/dashboard/page-header";
+import { ImportCourseStudentsDialog } from "@/components/lecturer/import-course-students-dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -101,6 +102,7 @@ export default async function LecturerStudentsPage() {
       <PageHeader
         title="My students"
         description="Students registered in the courses assigned to you. Attendance figures cover only those courses."
+        actions={courses.length > 0 ? <ImportCourseStudentsDialog /> : undefined}
       />
 
       {rows.length > 0 ? (

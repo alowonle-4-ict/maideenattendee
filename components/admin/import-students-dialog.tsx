@@ -22,14 +22,16 @@ import { importStudentsAction } from "@/lib/actions/admin";
 
 type ImportData = {
   created: number;
+  enrolled?: number;
+  alreadyRegistered?: number;
   failed: number;
   credentials: { name: string; matric: string; email: string; password: string }[];
   errors: string[];
 };
 
-const TEMPLATE = `full_name,matric_number,email,phone,department_code,password
-Amina Bello,2023/CSC/041,,08030000000,CSC,
-Chinedu Okafor,2023/CSC/017,,,CSC,
+const TEMPLATE = `full_name,matric_number,email,phone,department_code,course_code,password
+Amina Bello,2023/CSC/041,,08030000000,CSC,"CSC101, CSC102",
+Chinedu Okafor,2023/CSC/017,,,CSC,CSC101,
 `;
 
 export function ImportStudentsDialog() {
@@ -90,7 +92,7 @@ export function ImportStudentsDialog() {
           <DialogDescription>
             Upload a CSV or XLSX file. Each student receives an account and a
             permanent QR credential. Emails and passwords are generated when
-            omitted.
+            omitted. Add a course code to enrol students straight into courses.
           </DialogDescription>
         </DialogHeader>
 
@@ -114,9 +116,14 @@ export function ImportStudentsDialog() {
             <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">Expected columns</p>
               <p className="mt-1 font-mono text-[11px]">
-                full_name, matric_number, email, phone, department_code, password
+                full_name, matric_number, email, phone, department_code, course_code, password
               </p>
               <p className="mt-1">Only full_name and matric_number are required.</p>
+              <p className="mt-1">
+                course_code enrols the student into that course; list several as{" "}
+                <span className="font-mono">CSC101, CSC102</span>. Students who already exist
+                are enrolled instead of skipped when a course code is given.
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <a
                   href="/templates/students-import-sample.xlsx"
@@ -153,10 +160,16 @@ export function ImportStudentsDialog() {
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div className="rounded-lg border bg-success/10 p-3 text-center">
                 <p className="font-display text-xl font-semibold text-success">{data.created}</p>
                 <p className="text-[11px] text-muted-foreground">Created</p>
+              </div>
+              <div className="rounded-lg border bg-brand-50 p-3 text-center dark:bg-brand-950/40">
+                <p className="font-display text-xl font-semibold text-brand-600 dark:text-brand-300">
+                  {data.enrolled ?? 0}
+                </p>
+                <p className="text-[11px] text-muted-foreground">Course enrolments</p>
               </div>
               <div className="rounded-lg border bg-warning/10 p-3 text-center">
                 <p className="font-display text-xl font-semibold text-warning">{data.failed}</p>
