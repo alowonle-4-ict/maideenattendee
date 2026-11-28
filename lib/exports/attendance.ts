@@ -134,18 +134,29 @@ export async function buildSessionWorkbook(
       student.matric_number ?? "",
       student.department ?? "",
       record ? new Date(record.scanned_at).toLocaleTimeString("en-NG") : "",
-      record ? record.status.toUpperCase() : "ABSENT",
+      record ? 1 : 0,
     ];
-    if (!record) {
-      row.getCell(5).font = { color: { argb: "FFB91C1C" }, bold: true };
-    } else if (record.status === "late") {
-      row.getCell(5).font = { color: { argb: "FFB45309" }, bold: true };
-    } else {
-      row.getCell(5).font = { color: { argb: "FF15803D" }, bold: true };
-    }
+    row.getCell(5).alignment = { horizontal: "center" };
+    row.getCell(5).font = { color: { argb: record ? "FF15803D" : "FFB91C1C" }, bold: true };
   });
 
   applyBodyStyle(sheet, headerRow + 1, 5);
+
+  const present = students.filter((student) => recordMap.has(student.id)).length;
+  const totalsRow = sheet.getRow(headerRow + 1 + students.length);
+  sheet.mergeCells(totalsRow.number, 1, totalsRow.number, 4);
+  totalsRow.getCell(1).value = "Total present";
+  totalsRow.getCell(5).value = `${present} / ${students.length}`;
+  totalsRow.getCell(5).alignment = { horizontal: "center" };
+  for (let col = 1; col <= 5; col += 1) {
+    const cell = totalsRow.getCell(col);
+    cell.font = { bold: true, color: { argb: NAVY } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8F4" } };
+    cell.border = { top: { style: "thin", color: { argb: NAVY } }, bottom: { style: "thin", color: { argb: NAVY } } };
+  }
+  const keyCell = sheet.getCell(totalsRow.number + 1, 1);
+  keyCell.value = "Key: 1 = Present (including late and excused), 0 = Absent";
+  keyCell.font = { italic: true, size: 9, color: { argb: "FF6B7280" } };
   sheet.columns = [{ width: 32 }, { width: 18 }, { width: 26 }, { width: 16 }, { width: 14 }];
   sheet.views = [{ state: "frozen", ySplit: headerRow }];
 
@@ -169,11 +180,16 @@ export async function buildCourseRegisterWorkbook(
   sheet.mergeCells(5, 1, 5, 3);
   sheet.getCell(5, 1).value = "Student";
   addSessionColumns(sheet, firstSessionColumn, sessions);
-  const percentColumn = lastSessionColumn + 1;
+  const totalColumn = lastSessionColumn + 1;
+  const percentColumn = totalColumn + 1;
+  sheet.getRow(5).getCell(totalColumn).value = "Total present";
   sheet.getRow(5).getCell(percentColumn).value = "Percentage";
+  styleHeaderRow(sheet, 5, percentColumn);
 
   const key = (sessionId: string, studentId: string) => `${sessionId}:${studentId}`;
   const recordMap = new Map(records.map((record) => [key(record.attendance_session_id, record.student_id), record]));
+  const presentPerSession = sessions.map(() => 0);
+  let totalPresent = 0;
 
   students.forEach((student, rowIndex) => {
     const row = sheet.getRow(6 + rowIndex);
@@ -183,19 +199,26 @@ export async function buildCourseRegisterWorkbook(
 
     let attended = 0;
     sessions.forEach((session, index) => {
+      // Any confirmed record (present, late or excused) counts as present: 1. No record: 0.
       const record = recordMap.get(key(session.id, student.id));
       const cell = row.getCell(firstSessionColumn + index);
+      cell.alignment = { horizontal: "center" };
       if (record) {
         attended += 1;
-        cell.value = record.status === "late" ? "L" : record.status === "excused" ? "E" : "P";
-        cell.alignment = { horizontal: "center" };
-        cell.font = { color: { argb: record.status === "late" ? "FFB45309" : "FF15803D" }, bold: true };
+        presentPerSession[index] += 1;
+        cell.value = 1;
+        cell.font = { color: { argb: "FF15803D" }, bold: true };
       } else {
-        cell.value = "A";
-        cell.alignment = { horizontal: "center" };
+        cell.value = 0;
         cell.font = { color: { argb: "FFB91C1C" } };
       }
     });
+    totalPresent += attended;
+
+    const totalCell = row.getCell(totalColumn);
+    totalCell.value = `${attended} / ${sessions.length}`;
+    totalCell.alignment = { horizontal: "center" };
+    totalCell.font = { bold: true };
 
     const pct = percentage(attended, sessions.length);
     const pctCell = row.getCell(percentColumn);
@@ -204,15 +227,38 @@ export async function buildCourseRegisterWorkbook(
     pctCell.font = { bold: true, color: { argb: pct >= 75 ? "FF15803D" : pct >= 50 ? "FFB45309" : "FFB91C1C" } };
   });
 
-  const footerRow = 6 + students.length;
-  sheet.mergeCells(footerRow, 1, footerRow, 3);
-  const footer = sheet.getCell(footerRow, 1);
-  footer.value = "Key: P = Present, L = Late, E = Excused, A = Absent";
-  footer.font = { italic: true, size: 9, color: { argb: "FF6B7280" } };
+  // Totals row: students present in each class against students registered.
+  const totalsRow = sheet.getRow(6 + students.length);
+  sheet.mergeCells(totalsRow.number, 1, totalsRow.number, 3);
+  totalsRow.getCell(1).value = "Total present";
+  sessions.forEach((_, index) => {
+    const cell = totalsRow.getCell(firstSessionColumn + index);
+    cell.value = `${presentPerSession[index]} / ${students.length}`;
+    cell.alignment = { horizontal: "center" };
+  });
+  const possible = students.length * sessions.length;
+  totalsRow.getCell(totalColumn).value = `${totalPresent} / ${possible}`;
+  totalsRow.getCell(totalColumn).alignment = { horizontal: "center" };
+  totalsRow.getCell(percentColumn).value = percentage(totalPresent, possible) / 100;
+  totalsRow.getCell(percentColumn).numFmt = "0.00%";
 
   applyBodyStyle(sheet, 6, percentColumn);
+  for (let col = 1; col <= percentColumn; col += 1) {
+    const cell = totalsRow.getCell(col);
+    cell.font = { bold: true, color: { argb: NAVY } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E8F4" } };
+    cell.border = { top: { style: "thin", color: { argb: NAVY } }, bottom: { style: "thin", color: { argb: NAVY } } };
+  }
+
+  const footerRow = totalsRow.number + 1;
+  sheet.mergeCells(footerRow, 1, footerRow, 3);
+  const footer = sheet.getCell(footerRow, 1);
+  footer.value = "Key: 1 = Present (including late and excused), 0 = Absent";
+  footer.font = { italic: true, size: 9, color: { argb: "FF6B7280" } };
+
   const columns: Partial<ExcelJS.Column>[] = [{ width: 30 }, { width: 16 }, { width: 24 }];
   sessions.forEach(() => columns.push({ width: 12 }));
+  columns.push({ width: 14 });
   columns.push({ width: 12 });
   sheet.columns = columns;
   sheet.views = [{ state: "frozen", xSplit: 3, ySplit: 5 }];

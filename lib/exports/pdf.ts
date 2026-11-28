@@ -196,7 +196,7 @@ export async function buildPdfReport(input: PdfReportInput): Promise<Uint8Array>
             ? x + (width - textWidth) / 2
             : x + 4;
       const color =
-        raw.toUpperCase() === "ABSENT" || raw === "A"
+        raw.toUpperCase() === "ABSENT" || raw === "A" || (raw === "0" && column.header === "Status")
           ? rgb(0.72, 0.11, 0.11)
           : raw.toUpperCase() === "LATE" || raw === "L"
             ? rgb(0.7, 0.32, 0.05)

@@ -101,16 +101,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           student.matric_number ?? "—",
           student.department ?? "—",
           record ? new Date(record.scanned_at).toLocaleTimeString("en-NG") : "—",
-          record ? record.status.toUpperCase() : "ABSENT",
+          record ? "1" : "0",
         ];
       }),
       totals: [
-        { label: "Registered", value: String(students.length) },
-        { label: "Present", value: String(present) },
+        { label: "Total present", value: `${present} / ${students.length}` },
         { label: "Absent", value: String(Math.max(students.length - present, 0)) },
       ],
       footnote:
-        "Status is taken from server-confirmed records only. Offline scans appear after synchronization.",
+        "1 = Present (including late and excused), 0 = Absent. Status is taken from server-confirmed records only; offline scans appear after synchronization.",
     });
     return pdfResponse(
       bytes,
