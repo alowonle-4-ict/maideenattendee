@@ -321,16 +321,24 @@ export async function clearAccountPayment(
   }
 
   const admin = createAdminClient();
-  const [{ data: institution }, { data: plan }] = await Promise.all([
-    admin
-      .from("institutions")
-      .select("id, name, email, status, is_personal_workspace")
-      .eq("id", institutionId)
-      .maybeSingle(),
-    admin.from("subscription_plans").select("id, name, slug, price_ngn").eq("id", planId).maybeSingle(),
-  ]);
-  if (!institution) return { ok: false, message: "Account not found." };
+  // select("*") so the lookup still works on databases that predate optional columns
+  // such as is_personal_workspace; a real query error is reported instead of "not found".
+  const [{ data: institutionRow, error: institutionError }, { data: plan, error: planError }] =
+    await Promise.all([
+      admin.from("institutions").select("*").eq("id", institutionId).maybeSingle(),
+      admin.from("subscription_plans").select("id, name, slug, price_ngn").eq("id", planId).maybeSingle(),
+    ]);
+  if (institutionError) return { ok: false, message: `Could not load the account: ${institutionError.message}` };
+  if (planError) return { ok: false, message: `Could not load the plan: ${planError.message}` };
+  if (!institutionRow) return { ok: false, message: "Account not found." };
   if (!plan) return { ok: false, message: "That plan no longer exists." };
+  const institution = institutionRow as {
+    id: string;
+    name: string;
+    email: string | null;
+    status: string;
+    is_personal_workspace?: boolean | null;
+  };
 
   const roundedAmount = Math.round(amount * 100) / 100;
   const waived = roundedAmount === 0;
@@ -365,6 +373,13 @@ export async function clearAccountPayment(
     .single();
 
   if (insertError || !payment) {
+    if (insertError?.message.includes("payment_gateway")) {
+      return {
+        ok: false,
+        message:
+          "The database is missing the bank_transfer payment type. Apply the pending Supabase migrations (20260101000500_bank_transfer_payments.sql), then try again.",
+      };
+    }
     return { ok: false, message: insertError?.message ?? "Could not record the clearance." };
   }
 
