@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
-import { NotFoundException } from "@zxing/library";
+import { BrowserQRCodeReader, type IScannerControls } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import {
+  AlertTriangle,
   Camera,
   CameraOff,
+  Check,
   CheckCircle2,
   CloudOff,
   CloudUpload,
@@ -14,10 +16,12 @@ import {
   FlashlightOff,
   Loader2,
   RefreshCw,
+  ScanLine,
   SwitchCamera,
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -80,19 +84,58 @@ interface Feedback {
   at: number;
 }
 
-const toneStyles: Record<FeedbackTone, string> = {
-  success: "border-success/40 bg-success/10 text-success",
-  warning: "border-warning/40 bg-warning/10 text-warning",
-  error: "border-destructive/40 bg-destructive/10 text-destructive",
-  info: "border-brand-300 bg-brand-50 text-brand-800 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-200",
+const toneIcon: Record<FeedbackTone, { bg: string; text: string; Icon: typeof Check }> = {
+  success: { bg: "bg-success", text: "text-success", Icon: Check },
+  warning: { bg: "bg-warning", text: "text-warning", Icon: AlertTriangle },
+  error: { bg: "bg-destructive", text: "text-destructive", Icon: X },
+  info: { bg: "bg-primary", text: "text-primary", Icon: Check },
 };
+
+/** How long each kind of result stays on screen before the panel resets. */
+const toneDuration: Record<FeedbackTone, number> = {
+  success: 1300,
+  info: 1800,
+  warning: 2400,
+  error: 2800,
+};
+
+/** Ignore the same QR code for this long, so a student holding it up isn't scanned twice. */
+const REPEAT_WINDOW_MS = 4000;
+
+interface NativeDetector {
+  detect(source: CanvasImageSource): Promise<{ rawValue: string }[]>;
+}
+
+/** The browser's built-in QR detector (Chrome on Android, Edge). Much faster than decoding in JavaScript. */
+async function createNativeDetector(): Promise<NativeDetector | null> {
+  const Ctor = (
+    window as unknown as {
+      BarcodeDetector?: {
+        new (options: { formats: string[] }): NativeDetector;
+        getSupportedFormats?: () => Promise<string[]>;
+      };
+    }
+  ).BarcodeDetector;
+  if (!Ctor) return null;
+  try {
+    const formats = await Ctor.getSupportedFormats?.();
+    if (formats && !formats.includes("qr_code")) return null;
+    return new Ctor({ formats: ["qr_code"] });
+  } catch {
+    return null;
+  }
+}
+
+let sharedAudio: AudioContext | null = null;
 
 function beep(ok: boolean, enabled: boolean) {
   if (!enabled || typeof window === "undefined") return;
   try {
     const AudioContextClass = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
-    const context = new AudioContextClass();
+    sharedAudio ??= new AudioContextClass();
+    const context = sharedAudio;
+    if (context.state === "suspended") void context.resume();
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     oscillator.connect(gain);
@@ -126,9 +169,10 @@ export function ScannerView({
 }) {
   const router = useRouter();
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const controlsRef = React.useRef<IScannerControls | null>(null);
-  const lastTokenRef = React.useRef<{ token: string; at: number } | null>(null);
-  const busyRef = React.useRef(false);
+  const stopScannerRef = React.useRef<(() => void) | null>(null);
+  const recentTokensRef = React.useRef(new Map<string, number>());
+  const inFlightRef = React.useRef(new Set<string>());
+  const feedbackTimerRef = React.useRef<number | null>(null);
 
   const [online, setOnline] = React.useState(true);
   const [scanning, setScanning] = React.useState(false);
@@ -159,6 +203,9 @@ export function ScannerView({
     return map;
   }, [students]);
 
+  const presentRef = React.useRef(present);
+  presentRef.current = present;
+
   const presentCount = Object.keys(present).length;
   const registered = students.length;
 
@@ -171,9 +218,8 @@ export function ScannerView({
       setFeedback({ tone, title, detail, at: Date.now() });
       beep(tone === "success" || tone === "info", soundOn);
       vibrate(tone === "success", soundOn);
-      window.setTimeout(() => {
-        setFeedback((current) => (current && Date.now() - current.at >= 2400 ? null : current));
-      }, 2500);
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), toneDuration[tone]);
     },
     [soundOn]
   );
@@ -232,25 +278,27 @@ export function ScannerView({
   const onToken = React.useCallback(
     async (rawToken: string) => {
       const token = rawToken.trim();
-      if (!token || busyRef.current) return;
+      if (!token || inFlightRef.current.has(token)) return;
       const now = Date.now();
-      if (lastTokenRef.current && lastTokenRef.current.token === token && now - lastTokenRef.current.at < 3000) {
+      const lastSeen = recentTokensRef.current.get(token);
+      if (lastSeen && now - lastSeen < REPEAT_WINDOW_MS) return;
+      recentTokensRef.current.set(token, now);
+
+      // Already recorded on this device: answer instantly without asking the server.
+      const student = studentByToken.get(token);
+      const already = student ? presentRef.current[student.student_id] : undefined;
+      if (student && already) {
+        showFeedback("warning", "Already marked", `${student.full_name} · ${formatTime(already.scanned_at)}`);
         return;
       }
-      lastTokenRef.current = { token, at: now };
-      busyRef.current = true;
 
+      // Other students are not held up while one scan is being confirmed.
+      inFlightRef.current.add(token);
       try {
-        const student = studentByToken.get(token);
 
         if (!online) {
           if (!student) {
             showFeedback("error", "Invalid QR code", "This code is not in the downloaded roster for this class.");
-            return;
-          }
-          const already = present[student.student_id];
-          if (already) {
-            showFeedback("warning", "Already marked", `${student.full_name} was recorded at ${formatTime(already.scanned_at)}.`);
             return;
           }
           const clientTransactionId = crypto.randomUUID();
@@ -277,11 +325,7 @@ export function ScannerView({
             },
           }));
           await refreshPending();
-          showFeedback(
-            "warning",
-            "Recorded offline — provisional",
-            `${student.full_name} · ${student.matric_number ?? ""}. Not yet confirmed by the server.`
-          );
+          showFeedback("success", "Marked (offline)", `${student.full_name} · ${student.matric_number ?? ""} · syncs later`);
           return;
         }
 
@@ -296,7 +340,7 @@ export function ScannerView({
 
         handleResult(result, token);
       } finally {
-        busyRef.current = false;
+        inFlightRef.current.delete(token);
       }
 
       function handleResult(result: ScanResult, scannedToken: string) {
@@ -310,17 +354,12 @@ export function ScannerView({
               sync_source: "online",
             },
           }));
-          showFeedback(
-            "success",
-            "Attendance successful",
-            `${result.student.full_name} · ${result.student.matric_number ?? ""} · ${result.course?.code ?? ""} · ${formatTime(result.scanned_at ?? new Date())}`
-          );
-          router.refresh();
+          showFeedback("success", "Marked present", `${result.student.full_name} · ${result.student.matric_number ?? ""}`);
           return;
         }
 
         if (result.code === "DUPLICATE" && result.student) {
-          showFeedback("warning", "Already marked present", `${result.student.full_name} · ${result.student.matric_number ?? ""}`);
+          showFeedback("warning", "Already marked",`${result.student.full_name} · ${result.student.matric_number ?? ""}`);
           return;
         }
 
@@ -352,60 +391,111 @@ export function ScannerView({
         showFeedback("error", "Scan rejected", result.message);
       }
     },
-    [online, present, refreshPending, router, session.id, showFeedback, studentByToken]
+    [online, refreshPending, session.id, showFeedback, studentByToken]
   );
+
+  // The camera loop keeps one callback for its whole life; route it through a ref so it
+  // always sees the latest online state and roster.
+  const onTokenRef = React.useRef(onToken);
+  onTokenRef.current = onToken;
 
   // Camera lifecycle -----------------------------------------------------
   const stopCamera = React.useCallback(() => {
-    controlsRef.current?.stop();
-    controlsRef.current = null;
+    stopScannerRef.current?.();
+    stopScannerRef.current = null;
     setScanning(false);
     setTorchOn(false);
   }, []);
 
   const startCamera = React.useCallback(
     async (preferredId?: string | null) => {
-      if (!videoRef.current) return;
+      const video = videoRef.current;
+      if (!video) return;
       setCameraError(null);
       stopCamera();
       try {
-        const inputs = await BrowserMultiFormatReader.listVideoInputDevices();
-        setDevices(inputs);
-        const chosen =
-          preferredId ??
-          deviceId ??
-          inputs.find((input) => /back|rear|environment/i.test(input.label))?.deviceId ??
-          inputs[0]?.deviceId;
-
-        const reader = new BrowserMultiFormatReader();
-        const controls = await reader.decodeFromVideoDevice(chosen ?? undefined, videoRef.current, (result) => {
-          if (result) void onToken(result.getText());
+        const native = await createNativeDetector();
+        const wanted = preferredId ?? deviceId;
+        // A sharper picture makes small or distant codes readable. The built-in detector is
+        // fast enough for full HD; the JavaScript fallback decodes 720p more quickly.
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            ...(wanted ? { deviceId: { exact: wanted } } : { facingMode: { ideal: "environment" } }),
+            width: { ideal: native ? 1920 : 1280 },
+            height: { ideal: native ? 1080 : 720 },
+            frameRate: { ideal: 30 },
+          },
         });
-        controlsRef.current = controls;
-        setScanning(true);
-        if (chosen) setDeviceId(chosen);
-
-        const stream = videoRef.current.srcObject as MediaStream | null;
-        const track = stream?.getVideoTracks()[0];
-        const capabilities = track?.getCapabilities() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+        const track = stream.getVideoTracks()[0];
+        const capabilities = track?.getCapabilities?.() as
+          | (MediaTrackCapabilities & { torch?: boolean; focusMode?: string[] })
+          | undefined;
+        if (track && capabilities?.focusMode?.includes("continuous")) {
+          await track
+            .applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] })
+            .catch(() => undefined);
+        }
         setTorchAvailable(Boolean(capabilities?.torch));
+
+        const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+        setDevices(inputs);
+        setDeviceId(track?.getSettings().deviceId ?? wanted ?? null);
+
+        let stopped = false;
+        let zxingControls: IScannerControls | null = null;
+
+        if (native) {
+          video.srcObject = stream;
+          await video.play();
+          const tick = async () => {
+            if (stopped) return;
+            try {
+              if (video.readyState >= 2) {
+                const codes = await native.detect(video);
+                for (const code of codes) if (code.rawValue) void onTokenRef.current(code.rawValue);
+              }
+            } catch {
+              // A frame that can't be read is skipped.
+            }
+            if (!stopped) window.setTimeout(tick, 50);
+          };
+          void tick();
+        } else {
+          const hints = new Map<DecodeHintType, unknown>([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]]]);
+          const reader = new BrowserQRCodeReader(hints, { delayBetweenScanAttempts: 60, delayBetweenScanSuccess: 200 });
+          zxingControls = await reader.decodeFromStream(stream, video, (result) => {
+            if (result) void onTokenRef.current(result.getText());
+          });
+        }
+
+        stopScannerRef.current = () => {
+          stopped = true;
+          zxingControls?.stop();
+          stream.getTracks().forEach((t) => t.stop());
+          video.srcObject = null;
+        };
+        setScanning(true);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
         setCameraError(
           /permission|denied|notallowed/i.test(message)
             ? "Camera permission was denied. Allow camera access in your browser settings, or use manual entry."
-            : /notfound|devices/i.test(message)
+            : /notfound|devices|overconstrained/i.test(message)
               ? "No camera was found on this device. You can still enter codes manually."
               : `Could not start the camera: ${message}`
         );
         setScanning(false);
       }
     },
-    [deviceId, onToken, stopCamera]
+    [deviceId, stopCamera]
   );
 
   React.useEffect(() => {
-    return () => controlsRef.current?.stop();
+    return () => {
+      stopScannerRef.current?.();
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -535,13 +625,9 @@ export function ScannerView({
             </Button>
           </div>
 
-          {feedback && (
-            <div className={cn("absolute inset-x-3 bottom-3 rounded-xl border p-3.5 shadow-lg backdrop-blur", toneStyles[feedback.tone])}>
-              <p className="text-sm font-semibold">{feedback.title}</p>
-              {feedback.detail && <p className="mt-0.5 text-xs opacity-90">{feedback.detail}</p>}
-            </div>
-          )}
         </div>
+
+        <ScanResultPanel feedback={feedback} scanning={scanning} presentCount={presentCount} registered={registered} />
 
         {cameraError && (
           <div className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-warning">{cameraError}</div>
@@ -705,6 +791,50 @@ export function ScannerView({
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ScanResultPanel({
+  feedback,
+  scanning,
+  presentCount,
+  registered,
+}: {
+  feedback: Feedback | null;
+  scanning: boolean;
+  presentCount: number;
+  registered: number;
+}) {
+  const style = feedback ? toneIcon[feedback.tone] : null;
+  return (
+    <div aria-live="polite" className="flex h-20 items-center gap-4 rounded-2xl border bg-card px-4 shadow-card">
+      {feedback && style ? (
+        <>
+          <span
+            key={feedback.at}
+            className={cn("scan-pop grid h-14 w-14 shrink-0 place-items-center rounded-full text-white", style.bg)}
+          >
+            <style.Icon className="h-8 w-8" strokeWidth={3} />
+          </span>
+          <div className="min-w-0">
+            <p className={cn("font-display text-base font-semibold", style.text)}>{feedback.title}</p>
+            {feedback.detail && <p className="truncate text-sm text-muted-foreground">{feedback.detail}</p>}
+          </div>
+        </>
+      ) : (
+        <>
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-dashed text-muted-foreground">
+            <ScanLine className="h-6 w-6" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-medium">{scanning ? "Ready for the next student" : "Camera is off"}</p>
+            <p className="text-sm text-muted-foreground">
+              {presentCount} of {registered} recorded
+            </p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
