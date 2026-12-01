@@ -851,7 +851,7 @@ export async function registerStudents(
   // registrations, so existing rows are filtered here and the indexes stay the guard.
   let existingQuery = supabase
     .from("course_registrations")
-    .select("student_id")
+    .select("id, student_id, status")
     .eq("institution_id", institutionId)
     .eq("course_id", courseId)
     .in("student_id", studentIds);
@@ -862,9 +862,12 @@ export async function registerStudents(
   const { data: existing, error: existingError } = await existingQuery;
   if (existingError) return fail(existingError.message);
 
-  const alreadyRegistered = new Set((existing ?? []).map((row) => row.student_id as string));
+  // A student removed earlier keeps a "dropped" row; re-register it instead of inserting.
+  const existingRows = (existing ?? []) as { id: string; student_id: string; status: string }[];
+  const existingStudents = new Set(existingRows.map((row) => row.student_id));
+  const droppedIds = existingRows.filter((row) => row.status === "dropped").map((row) => row.id);
   const rows = studentIds
-    .filter((studentId) => !alreadyRegistered.has(studentId))
+    .filter((studentId) => !existingStudents.has(studentId))
     .map((studentId) => ({
       institution_id: institutionId,
       course_id: courseId,
@@ -872,23 +875,35 @@ export async function registerStudents(
       academic_session_id: academicSessionId,
     }));
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && droppedIds.length === 0) {
     return ok("Every selected student is already registered for this course.");
   }
 
-  const { error } = await supabase.from("course_registrations").insert(rows);
-  if (error) {
-    return fail(
-      error.code === "23505"
-        ? "Some students were registered by another request. Refresh the list and try again."
-        : error.message
-    );
+  if (droppedIds.length > 0) {
+    const { error: reactivateError } = await supabase
+      .from("course_registrations")
+      .update({ status: "registered", registered_at: new Date().toISOString() })
+      .in("id", droppedIds)
+      .eq("institution_id", institutionId);
+    if (reactivateError) return fail(reactivateError.message);
   }
 
-  await audit("students_registered", "course", courseId, { count: rows.length });
+  if (rows.length > 0) {
+    const { error } = await supabase.from("course_registrations").insert(rows);
+    if (error) {
+      return fail(
+        error.code === "23505"
+          ? "Some students were registered by another request. Refresh the list and try again."
+          : error.message
+      );
+    }
+  }
+
+  const total = rows.length + droppedIds.length;
+  await audit("students_registered", "course", courseId, { count: total, reactivated: droppedIds.length });
   revalidatePath("/admin/registrations");
   revalidatePath("/admin/courses");
-  return ok(`${rows.length} registration${rows.length === 1 ? "" : "s"} processed.`);
+  return ok(`${total} registration${total === 1 ? "" : "s"} processed.`);
 }
 
 export async function removeRegistration(id: string): Promise<ActionState> {

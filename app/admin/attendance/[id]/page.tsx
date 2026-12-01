@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, History, Wifi } from "lucide-react";
+import { ArrowLeft, History, ScanLine, Wifi } from "lucide-react";
 
 import { CorrectAttendanceDialog } from "@/components/attendance/correct-attendance-dialog";
 import { LiveRefresh } from "@/components/attendance/live-refresh";
@@ -100,7 +100,18 @@ export default async function AdminSessionDetailPage({ params }: { params: Promi
         description={`${formatDateTime(session.opens_at)} → ${formatDateTime(session.closes_at)}${
           session.location ? ` · ${session.location}` : ""
         }`}
-        actions={<SessionControls sessionId={id} status={session.status} />}
+        actions={
+          <>
+            {["scheduled", "open", "paused"].includes(session.status) && (
+              <Button asChild>
+                <Link href={`/admin/attendance/${id}/scan`}>
+                  <ScanLine /> Open scanner
+                </Link>
+              </Button>
+            )}
+            <SessionControls sessionId={id} status={session.status} />
+          </>
+        }
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

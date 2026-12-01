@@ -26,8 +26,11 @@ function toLocalInput(date: Date) {
 
 export function SessionForm({
   courses,
+  scanPath = "/lecturer/scan/:id",
 }: {
   courses: { id: string; label: string; students: number }[];
+  /** Where to go once the session is created (":id" is replaced). Admins use their own scanner page. */
+  scanPath?: string;
 }) {
   const router = useRouter();
   const [state, action, pending] = React.useActionState(createAttendanceSession, { ok: false });
@@ -42,11 +45,11 @@ export function SessionForm({
     if (state.ok) {
       toast.success(state.message);
       const sessionId = state.data?.sessionId;
-      if (typeof sessionId === "string") router.push(`/lecturer/scan/${sessionId}`);
+      if (typeof sessionId === "string") router.push(scanPath.replace(":id", sessionId));
     } else {
       toast.error(state.message);
     }
-  }, [state, router]);
+  }, [state, router, scanPath]);
 
   const selected = courses.find((course) => course.id === courseId);
 

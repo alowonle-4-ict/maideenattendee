@@ -3,6 +3,7 @@ import { ScanLine } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/dashboard/page-header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -61,7 +62,14 @@ export default async function AdminAttendancePage({ searchParams }: PageProps) {
     <div className="page-shell">
       <PageHeader
         title="Attendance sessions"
-        description="Every attendance session taken by lecturers in your institution. Open a session to see the roster and correct records with an audit trail."
+        description="Every attendance session in your institution. Open a session to see the roster and correct records with an audit trail, or start one and scan students yourself."
+        actions={
+          <Button asChild>
+            <Link href="/admin/attendance/new">
+              <ScanLine /> Start attendance
+            </Link>
+          </Button>
+        }
       />
 
       <div className="mb-4 flex flex-wrap gap-2">

@@ -1,19 +1,10 @@
 import Link from "next/link";
-import { ClipboardList, UserMinus } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 
 import { RegisterStudentsForm } from "@/components/admin/register-students-form";
-import { RowAction } from "@/components/admin/row-actions";
+import { BulkRemoveRoster } from "@/components/attendance/bulk-remove-roster";
 import { EmptyState, PageHeader, SectionCard } from "@/components/dashboard/page-header";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { removeRegistration } from "@/lib/actions/admin";
 import { requireInstitution } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils";
@@ -118,56 +109,36 @@ export default async function RegistrationsPage({ searchParams }: PageProps) {
                 contentClassName="p-0"
               >
                 {registrations && registrations.length > 0 ? (
-                  <div className="max-h-[32rem] overflow-y-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Student</TableHead>
-                          <TableHead>Matric</TableHead>
-                          <TableHead>Registered</TableHead>
-                          <TableHead className="text-right">Remove</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {registrations.map((registration) => {
-                          const student = registration.student as unknown as {
-                            full_name: string;
-                            matric_number: string;
-                            department: { name: string } | null;
-                          } | null;
-                          return (
-                            <TableRow key={registration.id}>
-                              <TableCell>
-                                <p className="font-medium">{student?.full_name ?? "—"}</p>
-                                <p className="text-xs text-muted-foreground">{student?.department?.name ?? ""}</p>
-                              </TableCell>
-                              <TableCell className="font-mono text-xs">{student?.matric_number}</TableCell>
-                              <TableCell className="text-xs text-muted-foreground">
-                                {formatDate(registration.registered_at)}
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex justify-end">
-                                  <RowAction
-                                    action={removeRegistration}
-                                    id={registration.id}
-                                    label="Remove registration"
-                                    icon={<UserMinus className="h-4 w-4" />}
-                                    confirm={{
-                                      title: "Remove this registration?",
-                                      description:
-                                        "The student will no longer be expected in this course. Past attendance records are preserved.",
-                                      confirmLabel: "Remove",
-                                      destructive: true,
-                                    }}
-                                  />
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  <BulkRemoveRoster
+                    courseId={selectedCourse.id}
+                    courseCode={selectedCourse.code}
+                    columns={[{ label: "Student" }, { label: "Matric" }, { label: "Registered" }]}
+                    rows={registrations
+                      .map((registration) => {
+                        const student = registration.student as unknown as {
+                          id: string;
+                          full_name: string;
+                          matric_number: string;
+                          department: { name: string } | null;
+                        } | null;
+                        return { registration, student };
+                      })
+                      .filter((row) => row.student?.id)
+                      .map(({ registration, student }) => ({
+                        studentId: student!.id,
+                        name: student?.full_name ?? "Unknown",
+                        cells: [
+                          <div key="name">
+                            <p className="font-medium">{student?.full_name ?? "—"}</p>
+                            <p className="text-xs text-muted-foreground">{student?.department?.name ?? ""}</p>
+                          </div>,
+                          <span key="matric" className="font-mono text-xs">{student?.matric_number}</span>,
+                          <span key="date" className="text-xs text-muted-foreground">
+                            {formatDate(registration.registered_at)}
+                          </span>,
+                        ],
+                      }))}
+                  />
                 ) : (
                   <div className="p-5">
                     <PointerHint>No students registered for this course yet.</PointerHint>

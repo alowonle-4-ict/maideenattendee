@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Download, FileBarChart, FileSpreadsheet, ScanLine } from "lucide-react";
 
+import { BulkRemoveRoster } from "@/components/attendance/bulk-remove-roster";
 import { PageHeader, SectionCard, StatCard } from "@/components/dashboard/page-header";
 import { ImportCourseStudentsDialog } from "@/components/lecturer/import-course-students-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -126,37 +127,28 @@ export default async function LecturerCourseDetailPage({ params }: { params: Pro
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <SectionCard title="Student roster" description="Attendance figures update as records are confirmed." contentClassName="p-0">
           {registrations && registrations.length > 0 ? (
-            <div className="max-h-[32rem] overflow-y-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Student</TableHead>
-                    <TableHead>Matric</TableHead>
-                    <TableHead>Attended</TableHead>
-                    <TableHead>%</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {registrations.map((registration) => {
-                    const student = registration.student as unknown as { full_name: string; matric_number: string | null } | null;
-                    const summary = summaryMap.get(registration.student_id);
-                    const pct = percentage(Number(summary?.attended ?? 0), Number(summary?.classes_held ?? 0));
-                    return (
-                      <TableRow key={registration.student_id}>
-                        <TableCell className="font-medium">{student?.full_name ?? "—"}</TableCell>
-                        <TableCell className="font-mono text-xs">{student?.matric_number ?? "—"}</TableCell>
-                        <TableCell className="text-sm">
-                          {summary?.attended ?? 0} / {summary?.classes_held ?? 0}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={attendanceTone(pct)}>{formatPercent(pct, 0)}</Badge>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+            <BulkRemoveRoster
+              courseId={id}
+              courseCode={course.code}
+              columns={[{ label: "Student" }, { label: "Matric" }, { label: "Attended" }, { label: "%" }]}
+              rows={registrations.map((registration) => {
+                const student = registration.student as unknown as { full_name: string; matric_number: string | null } | null;
+                const summary = summaryMap.get(registration.student_id);
+                const pct = percentage(Number(summary?.attended ?? 0), Number(summary?.classes_held ?? 0));
+                return {
+                  studentId: registration.student_id,
+                  name: student?.full_name ?? "Unknown",
+                  cells: [
+                    <span key="name" className="font-medium">{student?.full_name ?? "—"}</span>,
+                    <span key="matric" className="font-mono text-xs">{student?.matric_number ?? "—"}</span>,
+                    <span key="attended" className="text-sm">
+                      {summary?.attended ?? 0} / {summary?.classes_held ?? 0}
+                    </span>,
+                    <Badge key="pct" variant={attendanceTone(pct)}>{formatPercent(pct, 0)}</Badge>,
+                  ],
+                };
+              })}
+            />
           ) : (
             <p className="p-5 text-sm text-muted-foreground">
               No students registered for this course yet.
