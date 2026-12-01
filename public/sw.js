@@ -4,7 +4,7 @@
  * icons and the public offline page are stored, so one user's attendance data
  * can never be served to another account on a shared device.
  */
-const VERSION = "maideenattendee-v1";
+const VERSION = "maideenattendee-v2";
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = "/offline";
 

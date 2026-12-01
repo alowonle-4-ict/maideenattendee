@@ -2,6 +2,26 @@ import Link from "next/link";
 
 import { cn } from "@/lib/utils";
 
+/** The MaideenAttendee mark: a QR scan frame with a verified check (public/brand/maideenattendee-icon.svg). */
+export function LogoMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 272 272" className={cn("rounded-[25%]", className)} aria-hidden>
+      <defs>
+        <linearGradient id="maideen-brand-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4F46E5" />
+          <stop offset="1" stopColor="#7C3AED" />
+        </linearGradient>
+      </defs>
+      <rect width="272" height="272" rx="68" fill="url(#maideen-brand-gradient)" />
+      <g fill="none" stroke="#fff" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M72 116V78h38M162 78h38v38M200 156v38h-38M110 194H72v-38" />
+        <path d="m105 138 25 25 45-48" strokeWidth="17" />
+      </g>
+      <circle cx="200" cy="72" r="10" fill="#A7F3D0" />
+    </svg>
+  );
+}
+
 export function Logo({
   className,
   compact = false,
@@ -19,21 +39,7 @@ export function Logo({
       className={cn("group inline-flex items-center gap-2.5", className)}
       aria-label="MaideenAttendee home"
     >
-      <span className="relative grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-gradient-to-br from-brand-500 via-brand-600 to-brand-900 shadow-sm ring-1 ring-inset ring-white/20">
-        <svg
-          viewBox="0 0 24 24"
-          className="h-5 w-5 text-white"
-          fill="none"
-          aria-hidden
-        >
-          <rect x="3" y="3" width="7" height="7" rx="1.6" stroke="currentColor" strokeWidth="1.7" />
-          <rect x="14" y="3" width="7" height="7" rx="1.6" stroke="currentColor" strokeWidth="1.7" />
-          <rect x="3" y="14" width="7" height="7" rx="1.6" stroke="currentColor" strokeWidth="1.7" />
-          <rect x="5.2" y="5.2" width="2.6" height="2.6" rx="0.6" fill="currentColor" />
-          <rect x="16.2" y="5.2" width="2.6" height="2.6" rx="0.6" fill="currentColor" />
-          <path d="M14 14h3v3h-3zM20 14v2M20 20h-3M14 20v-1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-        </svg>
-      </span>
+      <LogoMark className="h-9 w-9 shrink-0 shadow-sm" />
       {!compact && (
         <span className={cn("font-display text-[17px] font-semibold tracking-tight", inverted && "text-white")}>
           Maideen<span className="text-brand-500 dark:text-brand-400">Attendee</span>
