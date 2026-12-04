@@ -133,7 +133,7 @@ export interface AttendanceRecord {
   course_id: string;
   recorded_by: string;
   status: AttendanceStatus;
-  method: "qr" | "manual" | "correction";
+  method: "qr" | "manual" | "correction" | "online";
   scanned_at: string;
   local_scanned_at: string | null;
   client_transaction_id: string | null;

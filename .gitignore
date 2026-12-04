@@ -1,5 +1,5 @@
 # dependencies
-/node_modules
+node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -9,8 +9,8 @@
 !.yarn/versions
 
 # next.js
-/.next/
-/out/
+.next/
+out/
 
 # production
 /build
@@ -42,3 +42,6 @@ next-env.d.ts
 # supabase
 supabase/.branches
 supabase/.temp
+
+# turborepo
+.turbo
