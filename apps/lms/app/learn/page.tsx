@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -74,16 +75,21 @@ function CourseGrid({
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((course) => (
-            <li key={course.id} className="rounded-xl border bg-card p-5 shadow-sm">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {course.code}
-              </p>
-              <p className="mt-1 font-semibold">{course.title}</p>
-              {course.description ? (
-                <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
-                  {course.description}
+            <li key={course.id}>
+              <Link
+                href={`/learn/${course.id}`}
+                className="block h-full rounded-xl border bg-card p-5 shadow-sm transition hover:border-primary/40 hover:shadow"
+              >
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {course.code}
                 </p>
-              ) : null}
+                <p className="mt-1 font-semibold">{course.title}</p>
+                {course.description ? (
+                  <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
+                    {course.description}
+                  </p>
+                ) : null}
+              </Link>
             </li>
           ))}
         </ul>
