@@ -18,9 +18,11 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:push": "supabase db push",
-    "db:seed": "npm run db:seed --workspace=@maideen/attendee"
+    "db:seed": "npm run db:seed --workspace=@maideen/attendee",
+    "db:test": "node supabase/tests/migrations.test.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
     "turbo": "^2.5.0"
   },
   "packageManager": "npm@11.20.0"

@@ -21,6 +21,7 @@ npm run dev:attendee   # one app
 npm run dev:lms
 npm run build          # builds both with Turborepo
 npm run typecheck
+npm run db:test        # apply all migrations to an in-memory Postgres and test RLS (no Docker)
 npm run db:push        # apply supabase/migrations to the linked project
 npm run db:seed
 ```
