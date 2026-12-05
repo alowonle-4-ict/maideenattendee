@@ -77,8 +77,23 @@ export async function suggestEssayMark(essay: EssayToMark): Promise<SuggestResul
       return { ok: false, message: "Couldn't reach the AI service. Try again." };
     }
     if (error instanceof Anthropic.APIError) {
-      return { ok: false, message: `The AI service returned an error (${error.status ?? "unknown"}).` };
+      // Anthropic's own explanation (no secrets in it): logged for Vercel's
+      // function logs and shown to the lecturer so a setup problem is clear.
+      const detail = apiErrorDetail(error);
+      console.error("[ai-marking] Anthropic API error", error.status, detail);
+      return {
+        ok: false,
+        message: `The AI service returned an error (${error.status ?? "unknown"})${detail ? `: ${detail}` : "."}`,
+      };
     }
+    console.error("[ai-marking] Unexpected error", error instanceof Error ? error.message : error);
     return { ok: false, message: "Something went wrong getting a suggestion." };
   }
+}
+
+/** The human-readable message from an Anthropic API error, if there is one. */
+function apiErrorDetail(error: InstanceType<typeof Anthropic.APIError>): string {
+  const body = error.error as { error?: { message?: unknown } } | undefined;
+  const message = typeof body?.error?.message === "string" ? body.error.message : error.message;
+  return String(message ?? "").replace(/sk-ant-[w-]+/g, "[key]").slice(0, 300);
 }
