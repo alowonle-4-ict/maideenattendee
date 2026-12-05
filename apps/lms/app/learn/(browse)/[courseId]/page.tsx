@@ -1,13 +1,23 @@
-import { Clock, FileText, ListChecks, PlayCircle } from "lucide-react";
+import { Clock, FileText, ListChecks, PlayCircle, Video } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
 import { CourseThumbnail } from "@/components/course-card";
 import { Curriculum, formatTotal } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
+import { liveState, type LiveProvider } from "@/lib/live-utils";
 import { youtubeThumbnail } from "@/lib/youtube";
 
-type Params = { params: Promise<{ courseId: string }> };
+type Params = { params: Promise<{ courseId: string }>; searchParams: Promise<{ notice?: string }> };
+
+const liveWhen = new Intl.DateTimeFormat("en-NG", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Africa/Lagos",
+});
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { courseId } = await params;
@@ -15,17 +25,34 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title: `${course.code} · ${course.title}` };
 }
 
-export default async function CoursePage({ params }: Params) {
+export default async function CoursePage({ params, searchParams }: Params) {
   const { courseId } = await params;
+  const { notice } = await searchParams;
   const { supabase, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
   const published = settings?.is_published ?? false;
 
-  const [{ data: quizzes }, { data: lecturerRows }, { data: cover }] = await Promise.all([
+  const [{ data: quizzes }, { data: lecturerRows }, { data: cover }, { data: liveRows }] = await Promise.all([
     // RLS returns only published quizzes to students, and all of them to managers.
     supabase.schema("lms").from("assessments").select("id, title, is_published").eq("course_id", courseId).order("created_at"),
     supabase.from("course_lecturers").select("lecturer:profiles(full_name)").eq("course_id", courseId),
     supabase.schema("lms").from("course_settings").select("cover_image_url").eq("course_id", courseId).maybeSingle(),
+    supabase
+      .schema("lms")
+      .from("live_sessions")
+      .select("id, title, provider, starts_at, duration_minutes, recording_youtube_id")
+      .eq("course_id", courseId)
+      .order("starts_at"),
   ]);
+  const liveClasses = (liveRows ?? []).map((l) => ({
+    id: l.id as string,
+    title: l.title as string,
+    provider: l.provider as LiveProvider,
+    startsAt: l.starts_at as string,
+    recording: l.recording_youtube_id as string | null,
+    state: liveState(l.starts_at as string, l.duration_minutes as number),
+  }));
+  const currentLive = liveClasses.filter((l) => l.state !== "ended");
+  const pastLive = liveClasses.filter((l) => l.state === "ended").reverse();
   const lecturers = ((lecturerRows ?? []) as unknown as { lecturer: { full_name: string } | null }[])
     .map((r) => r.lecturer?.full_name)
     .filter((n): n is string => Boolean(n));
@@ -165,6 +192,73 @@ export default async function CoursePage({ params }: Params) {
                   variant="landing"
                 />
               )}
+            </section>
+          ) : null}
+
+          {liveClasses.length > 0 && (published || canManage) ? (
+            <section className="space-y-3">
+              <h2 className="font-display text-2xl font-bold">Live classes</h2>
+              {notice === "live_not_open" ? (
+                <p role="status" className="rounded-lg bg-muted p-3 text-sm">
+                  That class isn&apos;t open yet. You can join from 15 minutes before it starts.
+                </p>
+              ) : null}
+              {currentLive.length > 0 ? (
+                <ul className="divide-y overflow-hidden rounded-lg border">
+                  {currentLive.map((l) => (
+                    <li key={l.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <Video className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">{l.title}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {liveWhen.format(new Date(l.startsAt))} · {l.provider === "zoom" ? "Zoom" : "Google Meet"}
+                        </span>
+                      </span>
+                      {l.state === "joinable" ? (
+                        <a
+                          href={`/learn/${course.id}/live/${l.id}/join`}
+                          target="_blank"
+                          rel="noopener"
+                          className="rounded-md bg-success px-4 py-2 text-sm font-bold text-success-foreground hover:opacity-90"
+                        >
+                          Join now
+                        </a>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Join opens 15 min before</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {pastLive.length > 0 ? (
+                <details className="rounded-lg border">
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+                    Past classes ({pastLive.length})
+                  </summary>
+                  <ul className="divide-y border-t">
+                    {pastLive.map((l) => (
+                      <li key={l.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                        <span className="flex-1">
+                          {l.title}{" "}
+                          <span className="text-xs text-muted-foreground">· {liveWhen.format(new Date(l.startsAt))}</span>
+                        </span>
+                        {l.recording ? (
+                          <a
+                            href={`https://www.youtube.com/watch?v=${l.recording}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-medium text-primary hover:underline"
+                          >
+                            Watch recording ↗
+                          </a>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No recording</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
             </section>
           ) : null}
 
