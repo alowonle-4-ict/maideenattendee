@@ -162,6 +162,12 @@ check("cannot change own score", r.rows.length === 0);
 r = await as("studentA", "insert into lms.code_submissions (institution_id, course_id, question_id, student_id, kind, language, source) values ($1,$2,$3,$4,'submit','python','print(3)')", [...A, q, id.studentA]);
 check("cannot insert code submissions directly", !!r.error);
 check("sees only own live participation", (await count("studentA", "lms.live_participants")) === 1);
+r = await as("studentA", "select full_name from lms.course_lecturer_names($1)", [[id.courseA]]);
+check("student sees the course lecturer's name", r.rows.length === 1 && r.rows[0].full_name === "lecturerA", r.error ?? JSON.stringify(r.rows));
+r = await as("studentA2", "select full_name from lms.course_lecturer_names($1)", [[id.courseA]]);
+check("unregistered student gets no lecturer names", r.rows.length === 0, r.error ?? JSON.stringify(r.rows));
+r = await as("studentA", "select full_name from lms.course_lecturer_names($1)", [[id.courseB]]);
+check("no lecturer names for another institution's course", r.rows.length === 0, r.error ?? JSON.stringify(r.rows));
 r = await as("studentA", "select lms.record_live_attendance($1,$2)", [live, id.studentA]);
 check("cannot call record_live_attendance", !!r.error && /permission denied/.test(r.error), r.error);
 
