@@ -6,7 +6,7 @@ import { loadCourse } from "@/lib/courses";
 import { youtubeThumbnail } from "@/lib/youtube";
 
 import { deleteLesson, deleteSection, moveLesson, setLessonPublished } from "./actions";
-import { ConfirmButton } from "./confirm-button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { AddLessonForm, AddSectionForm, CourseSettingsForm } from "./forms";
 
 export const metadata: Metadata = { title: "Manage course" };

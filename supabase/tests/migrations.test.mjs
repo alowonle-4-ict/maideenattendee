@@ -33,7 +33,7 @@ for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sor
 // ---------------------------------------------------------------- seed data
 const id = {};
 for (const name of [
-  "instA", "instB", "adminA", "lecturerA", "lecturerA2", "studentA", "studentA2", "studentLate", "lecturerB",
+  "instA", "instB", "adminA", "lecturerA", "lecturerA2", "studentA", "studentA2", "studentLate", "lecturerB", "superAdmin",
   "courseA", "courseB", "attSession",
 ]) {
   id[name] = (await db.query("select gen_random_uuid() as v")).rows[0].v;
@@ -53,6 +53,10 @@ async function user(key, institution, role, extra = "") {
 
 await db.query("insert into public.institutions (id, name, slug, email, status) values ($1,'A','a','a@x','active'),($2,'B','b','b@x','active')", [id.instA, id.instB]);
 await db.query("insert into public.institution_settings (institution_id) values ($1),($2)", [id.instA, id.instB]);
+// Institution A uses the LMS; institution B uses MaideenAttendee only.
+await db.query("insert into lms.institution_access (institution_id, lms_enabled, enabled_at) values ($1, true, now())", [id.instA]);
+await db.query("insert into auth.users (id, email) values ($1, 'superAdmin@test.local')", [id.superAdmin]);
+await db.query("insert into public.user_roles (user_id, institution_id, role) values ($1, null, 'super_admin')", [id.superAdmin]);
 await user("adminA", id.instA, "institution_admin");
 await user("lecturerA", id.instA, "lecturer");
 await user("lecturerA2", id.instA, "lecturer");
@@ -203,6 +207,34 @@ check("unregistered participant is rejected", r.rows[0]?.res?.code === "NOT_REGI
 r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentLate], "service_role");
 check("late joiner is recorded as late", r.rows[0]?.res?.status === "late", r.error ?? JSON.stringify(r.rows[0]?.res));
 check("student sees the online record in attendee app", (await count("studentA", "public.attendance_records")) === 1);
+
+console.log("\nLMS switched per institution");
+check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
+check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
+r = await as("adminA", "update lms.institution_access set lms_enabled = false where institution_id = $1 returning 1", [id.instA]);
+check("institution admin can't flip the switch", r.rows.length === 0);
+r = await as("lecturerB", "insert into lms.institution_access (institution_id, lms_enabled) values ($1, true)", [id.instB]);
+check("lecturer can't enable LMS for their own institution", !!r.error);
+check("attendee data still readable without LMS (lecturerB's course)", (await count("lecturerB", "public.courses")) === 1);
+
+r = await as("superAdmin", "update lms.institution_access set lms_enabled = false where institution_id = $1 returning 1", [id.instA]);
+check("super admin switches LMS off for institution A", r.rows.length === 1, r.error);
+check("student sees no lessons when LMS is off", (await count("studentA", "lms.lessons")) === 0);
+check("student sees no course settings when LMS is off", (await count("studentA", "lms.course_settings")) === 0);
+check("lecturer sees no lessons when LMS is off", (await count("lecturerA", "lms.lessons")) === 0);
+check("lecturer sees no answer keys when LMS is off", (await count("lecturerA", "lms.question_keys")) === 0);
+r = await as("lecturerA", "insert into lms.sections (institution_id, course_id, title) values ($1,$2,'Off')", A);
+check("lecturer can't add content when LMS is off", !!r.error);
+// studentA could update their own progress earlier; only the switch blocks it now.
+r = await as("studentA", "update lms.lesson_progress set watched_seconds = 99 where student_id = $1 returning 1", [id.studentA]);
+check("student can't update own progress when LMS is off", !!r.error || r.rows.length === 0);
+r = await as("adminA", "insert into lms.course_staff (institution_id, course_id, user_id) values ($1,$2,$3)", [...A, id.studentA2]);
+check("admin can't assign TAs when LMS is off", !!r.error);
+check("super admin still sees lessons for support", (await count("superAdmin", "lms.lessons")) === 3);
+check("attendance records unaffected when LMS is off", (await count("studentA", "public.attendance_records")) === 1);
+
+r = await as("superAdmin", "update lms.institution_access set lms_enabled = true where institution_id = $1 returning 1", [id.instA]);
+check("switching it back on restores access", r.rows.length === 1 && (await count("studentA", "lms.lessons")) === 1);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

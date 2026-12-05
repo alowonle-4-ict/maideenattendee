@@ -7,7 +7,7 @@ import type { AnswerKey, Option } from "@/lib/grading";
 import { toLagosInput } from "@/lib/lagos-time";
 import { describeKey } from "@/lib/question-input";
 
-import { ConfirmButton } from "../../confirm-button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { removeQuestion } from "../actions";
 import { AddQuestionForm, AssessmentSettingsForm } from "../forms";
 
