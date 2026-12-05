@@ -44,7 +44,8 @@ export async function loadCourseCards(supabase: Supabase, userId: string) {
       .in("course_id", ids)
       .order("position"),
     lms.from("lesson_progress").select("course_id, completed_at").eq("student_id", userId).in("course_id", ids),
-    supabase.from("course_lecturers").select("course_id, lecturer:profiles(full_name)").in("course_id", ids),
+    // Students can't read lecturer profiles directly; this LMS function returns names only.
+    lms.rpc("course_lecturer_names", { p_course_ids: ids }),
   ]);
 
   const cover = new Map((settings ?? []).map((s) => [s.course_id as string, s.cover_image_url as string | null]));
@@ -59,9 +60,9 @@ export async function loadCourseCards(supabase: Supabase, userId: string) {
     if (p.completed_at) completed.set(p.course_id as string, (completed.get(p.course_id as string) ?? 0) + 1);
   }
   const lecturers = new Map<string, string[]>();
-  for (const row of (lecturerRows ?? []) as unknown as { course_id: string; lecturer: { full_name: string } | null }[]) {
-    if (!row.lecturer?.full_name) continue;
-    lecturers.set(row.course_id, [...(lecturers.get(row.course_id) ?? []), row.lecturer.full_name]);
+  for (const row of (lecturerRows ?? []) as { course_id: string; full_name: string | null }[]) {
+    if (!row.full_name) continue;
+    lecturers.set(row.course_id, [...(lecturers.get(row.course_id) ?? []), row.full_name]);
   }
 
   const toCard = (c: { id: string; code: string; title: string }): CourseCardData => {

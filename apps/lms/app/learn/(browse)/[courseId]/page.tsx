@@ -34,7 +34,7 @@ export default async function CoursePage({ params, searchParams }: Params) {
   const [{ data: quizzes }, { data: lecturerRows }, { data: cover }, { data: liveRows }] = await Promise.all([
     // RLS returns only published quizzes to students, and all of them to managers.
     supabase.schema("lms").from("assessments").select("id, title, is_published").eq("course_id", courseId).order("created_at"),
-    supabase.from("course_lecturers").select("lecturer:profiles(full_name)").eq("course_id", courseId),
+    supabase.schema("lms").rpc("course_lecturer_names", { p_course_ids: [courseId] }),
     supabase.schema("lms").from("course_settings").select("cover_image_url").eq("course_id", courseId).maybeSingle(),
     supabase
       .schema("lms")
@@ -53,8 +53,8 @@ export default async function CoursePage({ params, searchParams }: Params) {
   }));
   const currentLive = liveClasses.filter((l) => l.state !== "ended");
   const pastLive = liveClasses.filter((l) => l.state === "ended").reverse();
-  const lecturers = ((lecturerRows ?? []) as unknown as { lecturer: { full_name: string } | null }[])
-    .map((r) => r.lecturer?.full_name)
+  const lecturers = ((lecturerRows ?? []) as { full_name: string | null }[])
+    .map((r) => r.full_name)
     .filter((n): n is string => Boolean(n));
 
   // Lessons in the order the curriculum shows them.
