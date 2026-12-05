@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { parseCodingFields } from "@/lib/coding-input";
 import { AUTO_GRADED_TYPES } from "@/lib/grading";
 import { fromLagosInput } from "@/lib/lagos-time";
 import { parseQuestionFields } from "@/lib/question-input";
@@ -207,6 +208,116 @@ export async function addQuestion(_prev: FormState, formData: FormData): Promise
 
   refresh(courseId, assessmentId);
   return { ok: true, message: "Question added." };
+}
+
+/**
+ * Adds a coding question: the question, its coding problem (languages,
+ * limits, comparison) and test cases. Runs as the signed-in user, so lms RLS
+ * allows it only for course managers. Test cases are never shown to students
+ * except the ones marked as samples.
+ */
+export async function addCodingQuestion(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = z
+    .object({
+      courseId: uuid,
+      assessmentId: uuid,
+      prompt: z.string().trim().min(1, "Describe the task.").max(10000),
+      points: z.coerce.number().min(0.25, "Marks must be at least 0.25.").max(100),
+    })
+    .safeParse({
+      courseId: formData.get("courseId"),
+      assessmentId: formData.get("assessmentId"),
+      prompt: formData.get("prompt"),
+      points: formData.get("points"),
+    });
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the question." };
+  const { courseId, assessmentId, prompt, points } = parsed.data;
+
+  const inputs = formData.getAll("caseInput").map(String);
+  const expected = formData.getAll("caseExpected").map(String);
+  const hidden = new Set(formData.getAll("caseHidden").map(String));
+  const coding = parseCodingFields({
+    languages: formData.getAll("languages").map(String),
+    starter: String(formData.get("starter") ?? ""),
+    compareMode: String(formData.get("compareMode") ?? "trim"),
+    tolerance: String(formData.get("tolerance") ?? ""),
+    timeLimitMs: String(formData.get("timeLimitMs") ?? ""),
+    cases: inputs.map((input, i) => ({ input, expected: expected[i] ?? "", hidden: hidden.has(String(i)) })),
+  });
+  if (!coding.ok) return { ok: false, message: coding.message };
+
+  const { supabase, lms } = await lmsClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: assessment } = await lms
+    .from("assessments")
+    .select("id, institution_id, course_id")
+    .eq("id", assessmentId)
+    .eq("course_id", courseId)
+    .maybeSingle();
+  if (!assessment) return { ok: false, message: "Quiz not found." };
+
+  const { data: question, error } = await lms
+    .from("questions")
+    .insert({
+      institution_id: assessment.institution_id,
+      course_id: assessment.course_id,
+      type: "coding",
+      prompt,
+      points,
+      content: {},
+      created_by: user?.id ?? null,
+    })
+    .select("id")
+    .single();
+  if (error || !question) return { ok: false, message: "You don't have permission to add questions here." };
+
+  const cleanUp = async (message: string): Promise<FormState> => {
+    await lms.from("questions").delete().eq("id", question.id);
+    return { ok: false, message };
+  };
+
+  const { error: problemError } = await lms.from("coding_problems").insert({
+    question_id: question.id,
+    institution_id: assessment.institution_id,
+    languages: coding.languages,
+    starter_code: coding.starterCode,
+    time_limit_ms: coding.timeLimitMs,
+    compare_mode: coding.compareMode,
+    float_tolerance: coding.floatTolerance,
+  });
+  if (problemError) return cleanUp("Couldn't save the coding settings.");
+
+  const { error: casesError } = await lms.from("test_cases").insert(
+    coding.cases.map((c, position) => ({
+      institution_id: assessment.institution_id,
+      question_id: question.id,
+      input: c.input,
+      expected_output: c.expected,
+      is_sample: !c.hidden,
+      position,
+    }))
+  );
+  if (casesError) return cleanUp("Couldn't save the test cases.");
+
+  const { data: last } = await lms
+    .from("assessment_items")
+    .select("position")
+    .eq("assessment_id", assessmentId)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { error: itemError } = await lms.from("assessment_items").insert({
+    institution_id: assessment.institution_id,
+    assessment_id: assessmentId,
+    question_id: question.id,
+    position: (last?.position ?? -1) + 1,
+  });
+  if (itemError) return cleanUp("Couldn't add the question to the quiz.");
+
+  refresh(courseId, assessmentId);
+  return { ok: true, message: "Coding question added." };
 }
 
 export async function removeQuestion(formData: FormData) {

@@ -7,6 +7,7 @@ import type { Response } from "@/lib/grading";
 import type { StudentQuestion } from "@/lib/quizzes";
 
 import { submitQuiz } from "../../actions";
+import { CodingAnswer } from "./coding-answer";
 
 type Answers = Record<string, Response>;
 
@@ -14,6 +15,7 @@ function isAnswered(question: StudentQuestion, response: Response | undefined) {
   if (!response) return false;
   if ("choice" in response) return Boolean(response.choice);
   if ("choices" in response) return (response.choices?.length ?? 0) > 0;
+  if ("code" in response) return Boolean(response.code?.trim());
   if ("text" in response) return Boolean(response.text?.trim());
   if ("value" in response) return response.value !== undefined && !Number.isNaN(response.value);
   return false;
@@ -134,7 +136,7 @@ export function QuizForm({
                 {q.points} {q.points === 1 ? "mark" : "marks"}
               </span>
             </div>
-            <QuestionInput question={q} response={answers[q.id]} onChange={(r) => update(q.id, r)} />
+            <QuestionInput attemptId={attemptId} question={q} response={answers[q.id]} onChange={(r) => update(q.id, r)} />
           </li>
         ))}
       </ol>
@@ -162,10 +164,12 @@ export function QuizForm({
 }
 
 function QuestionInput({
+  attemptId,
   question,
   response,
   onChange,
 }: {
+  attemptId: string;
   question: StudentQuestion;
   response: Response | undefined;
   onChange: (response: Response) => void;
@@ -251,6 +255,16 @@ function QuestionInput({
           value={(response as { text?: string } | undefined)?.text ?? ""}
           onChange={(e) => onChange({ text: e.target.value })}
           className="w-full rounded-lg border border-input bg-background px-3 py-2"
+        />
+      );
+
+    case "coding":
+      return (
+        <CodingAnswer
+          attemptId={attemptId}
+          question={question}
+          response={response as { code?: string; language?: string } | undefined}
+          onChange={onChange}
         />
       );
 

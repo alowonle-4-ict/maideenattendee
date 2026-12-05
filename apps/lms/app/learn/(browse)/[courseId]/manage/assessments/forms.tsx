@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 
-import { addQuestion, createAssessment, saveAssessment, type FormState } from "./actions";
+import { addCodingQuestion, addQuestion, createAssessment, saveAssessment, type FormState } from "./actions";
 
 const initial: FormState = { ok: false, message: null };
 const input = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
@@ -210,6 +210,133 @@ export function AddQuestionForm({ courseId, assessmentId }: { courseId: string; 
       <div className="flex items-center gap-3">
         <button type="submit" disabled={pending} className={button}>
           {pending ? "Adding…" : "Add question"}
+        </button>
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
+
+const LANGUAGE_CHOICES = [
+  ["python", "Python 3"],
+  ["javascript", "JavaScript"],
+  ["java", "Java"],
+  ["cpp", "C++"],
+  ["c", "C"],
+] as const;
+
+/** Coding question: languages, starter code, comparison, limits and test cases. */
+export function AddCodingQuestionForm({
+  courseId,
+  assessmentId,
+  runnerReady,
+}: {
+  courseId: string;
+  assessmentId: string;
+  runnerReady: boolean;
+}) {
+  const [state, action, pending] = useActionState(addCodingQuestion, initial);
+  const [rows, setRows] = useState(3);
+  const [compareMode, setCompareMode] = useState("trim");
+  const ref = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (state.ok) {
+      ref.current?.reset();
+      setRows(3);
+      setCompareMode("trim");
+    }
+  }, [state]);
+
+  return (
+    <form ref={ref} action={action} className="space-y-4 rounded-xl border border-dashed p-5">
+      <input type="hidden" name="courseId" value={courseId} />
+      <input type="hidden" name="assessmentId" value={assessmentId} />
+      {!runnerReady ? (
+        <p className="rounded-lg bg-warning/10 p-3 text-sm text-warning">
+          The code runner (Judge0) isn&apos;t connected yet. You can add coding questions now; students&apos; code is saved and
+          shows as &quot;needs marking&quot; until it&apos;s connected.
+        </p>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+        <textarea
+          name="prompt"
+          rows={4}
+          required
+          maxLength={10000}
+          placeholder={"Task, e.g. Read a name from input and print \"Hello, <name>!\""}
+          className={input}
+        />
+        <label className="flex items-start gap-2 text-sm">
+          Marks
+          <input name="points" type="number" min={0.25} max={100} step={0.25} defaultValue={5} required className={`${input} w-20`} />
+        </label>
+      </div>
+
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">Languages students may use</legend>
+        <div className="flex flex-wrap gap-4 text-sm">
+          {LANGUAGE_CHOICES.map(([value, label]) => (
+            <label key={value} className="flex items-center gap-1.5">
+              <input type="checkbox" name="languages" value={value} defaultChecked={value === "python"} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">Starter code (optional, for the first language ticked)</span>
+        <textarea name="starter" rows={4} maxLength={20000} placeholder="Leave blank to use a simple template" className={`${input} font-mono`} />
+      </label>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Compare output</span>
+          <select name="compareMode" value={compareMode} onChange={(e) => setCompareMode(e.target.value)} className={input}>
+            <option value="trim">Ignore trailing spaces (recommended)</option>
+            <option value="exact">Exactly</option>
+            <option value="float">Numbers within a margin</option>
+          </select>
+        </label>
+        {compareMode === "float" ? (
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">Margin (±)</span>
+            <input name="tolerance" type="number" step="any" min={0} placeholder="0.000001" className={input} />
+          </label>
+        ) : null}
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Time limit per test (ms)</span>
+          <input name="timeLimitMs" type="number" min={100} max={15000} defaultValue={2000} className={input} />
+        </label>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Test cases</legend>
+        <p className="text-xs text-muted-foreground">
+          The program gets the input on standard input; its printed output must match. Students see sample tests and can
+          run them; hidden tests are used only for marking.
+        </p>
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_auto]">
+            <textarea name="caseInput" rows={2} placeholder={`Input ${i + 1}`} className={`${input} font-mono`} />
+            <textarea name="caseExpected" rows={2} placeholder={`Expected output ${i + 1}`} className={`${input} font-mono`} />
+            <label className="flex items-center gap-1.5 text-xs">
+              <input type="checkbox" name="caseHidden" value={String(i)} defaultChecked={i > 0} />
+              Hidden
+            </label>
+          </div>
+        ))}
+        {rows < 30 ? (
+          <button type="button" onClick={() => setRows((r) => r + 1)} className="text-sm font-medium text-primary hover:underline">
+            + Add test case
+          </button>
+        ) : null}
+      </fieldset>
+
+      <div className="flex items-center gap-3">
+        <button type="submit" disabled={pending} className={button}>
+          {pending ? "Adding…" : "Add coding question"}
         </button>
         <Message state={state} />
       </div>

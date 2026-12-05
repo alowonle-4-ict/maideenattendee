@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import type { Response } from "@/lib/grading";
-import { startAttempt, submitAttempt } from "@/lib/quizzes";
+import { runSampleTests, startAttempt, submitAttempt } from "@/lib/quizzes";
 
 export async function startQuiz(formData: FormData) {
   const parsed = z
@@ -28,6 +28,7 @@ const responseSchema = z.record(
     z.object({ choices: z.array(z.string().max(20)).max(26) }),
     z.object({ value: z.union([z.boolean(), z.number()]) }),
     z.object({ text: z.string().max(2000) }),
+    z.object({ code: z.string().max(65536), language: z.string().max(20) }),
   ])
 );
 
@@ -36,4 +37,12 @@ export async function submitQuiz(attemptId: string, responses: Record<string, Re
   const parsed = responseSchema.safeParse(responses);
   if (!parsedId.success || !parsed.success) return { ok: false as const, message: "Your answers couldn't be read." };
   return submitAttempt(parsedId.data, parsed.data);
+}
+
+export async function runSamples(attemptId: string, questionId: string, language: string, source: string) {
+  const ids = z.object({ attemptId: z.string().uuid(), questionId: z.string().uuid() }).safeParse({ attemptId, questionId });
+  if (!ids.success || typeof source !== "string" || typeof language !== "string") {
+    return { ok: false as const, message: "Couldn't run that." };
+  }
+  return runSampleTests(attemptId, questionId, language, source);
 }
