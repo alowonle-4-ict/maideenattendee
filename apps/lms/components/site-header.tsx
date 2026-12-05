@@ -18,10 +18,14 @@ export async function SiteHeader() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const { data: profile } = user
-    ? await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle()
-    : { data: null };
+  const [{ data: profile }, { data: roleRow }] = user
+    ? await Promise.all([
+        supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+        supabase.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
+      ])
+    : [{ data: null }, { data: null }];
   const name = (profile?.full_name as string | undefined) ?? user?.email ?? "";
+  const isSuperAdmin = roleRow?.role === "super_admin";
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 shadow-sm backdrop-blur">
@@ -35,6 +39,11 @@ export async function SiteHeader() {
           </span>
         </Link>
         <nav className="ml-auto flex items-center gap-4 text-sm">
+          {isSuperAdmin ? (
+            <Link href="/admin/institutions" className="font-medium hover:text-primary">
+              LMS access
+            </Link>
+          ) : null}
           <Link href="/learn" className="font-medium hover:text-primary">
             My learning
           </Link>

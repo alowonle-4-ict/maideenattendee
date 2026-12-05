@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { CourseCard } from "@/components/course-card";
+import { LmsNotEnabled } from "@/components/lms-not-enabled";
+import { getLmsAccess } from "@/lib/access";
 import { loadCourseCards } from "@/lib/course-cards";
 import { createClient } from "@/lib/supabase/server";
 
@@ -13,6 +15,11 @@ export default async function LearnPage() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/learn");
+
+  const access = await getLmsAccess(supabase, user.id);
+  if (!access.enabled) {
+    return <LmsNotEnabled institutionName={access.institutionName} isAdmin={access.role === "institution_admin"} />;
+  }
 
   // Enrollment is MaideenAttendee's own course registration; teaching is its
   // lecturer assignment. RLS limits both to what this user may see.

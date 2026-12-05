@@ -5,7 +5,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { env, isSupabaseConfigured } from "@/lib/env";
 
 // Everything under these prefixes needs a signed-in user.
-const PROTECTED_PREFIXES = ["/learn"];
+const PROTECTED_PREFIXES = ["/learn", "/admin"];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
