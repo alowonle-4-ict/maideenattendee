@@ -9,7 +9,9 @@ import { describeKey } from "@/lib/question-input";
 
 import { ConfirmButton } from "@/components/confirm-button";
 import { removeQuestion } from "../actions";
-import { AddQuestionForm, AssessmentSettingsForm } from "../forms";
+import { AddCodingQuestionForm, AddQuestionForm, AssessmentSettingsForm } from "../forms";
+import { CODE_LANGUAGES, isCodeLanguage } from "@/lib/code-languages";
+import { isJudgeConfigured } from "@/lib/judge0";
 
 export const metadata: Metadata = { title: "Edit quiz" };
 
@@ -21,6 +23,7 @@ const TYPE_LABELS: Record<string, string> = {
   true_false: "True / false",
   short_answer: "Short answer",
   numeric: "Numeric",
+  coding: "Coding",
 };
 
 export default async function EditAssessmentPage({ params }: Params) {
@@ -41,7 +44,7 @@ export default async function EditAssessmentPage({ params }: Params) {
   const [{ data: items }, { data: attempts }] = await Promise.all([
     lms
       .from("assessment_items")
-      .select("id, position, question:questions(id, type, prompt, points, content, question_keys(answer))")
+      .select("id, position, question:questions(id, type, prompt, points, content, question_keys(answer), coding_problems(languages, compare_mode, time_limit_ms, test_cases(is_sample)))")
       .eq("assessment_id", assessmentId)
       .order("position"),
     lms
@@ -68,6 +71,7 @@ export default async function EditAssessmentPage({ params }: Params) {
       points: number;
       content: { options?: Option[] };
       question_keys: { answer: AnswerKey } | { answer: AnswerKey }[] | null;
+      coding_problems: CodingRow | CodingRow[] | null;
     } | null;
   };
 
@@ -140,7 +144,7 @@ export default async function EditAssessmentPage({ params }: Params) {
                   ) : null}
                   <p className="text-xs text-muted-foreground">
                     {TYPE_LABELS[q.type] ?? q.type} · {Number(q.points)} mark{Number(q.points) === 1 ? "" : "s"} ·{" "}
-                    <span className="text-success">{describeKey(q.type, q.content, keyRow?.answer ?? null)}</span>
+                    <span className="text-success">{q.type === "coding" ? describeCoding(q.coding_problems) : describeKey(q.type, q.content, keyRow?.answer ?? null)}</span>
                   </p>
                 </li>
               );
@@ -150,6 +154,12 @@ export default async function EditAssessmentPage({ params }: Params) {
           <p className="text-sm text-muted-foreground">No questions yet. Add the first one below.</p>
         )}
         <AddQuestionForm courseId={course.id} assessmentId={assessmentId} />
+        <details className="group">
+          <summary className="cursor-pointer text-sm font-medium text-primary hover:underline">+ Add a coding question</summary>
+          <div className="pt-3">
+            <AddCodingQuestionForm courseId={course.id} assessmentId={assessmentId} runnerReady={isJudgeConfigured()} />
+          </div>
+        </details>
       </section>
 
       <section className="space-y-3">
@@ -194,4 +204,15 @@ export default async function EditAssessmentPage({ params }: Params) {
       </section>
     </main>
   );
+}
+
+type CodingRow = { languages: string[]; compare_mode: string; time_limit_ms: number; test_cases: { is_sample: boolean }[] };
+
+function describeCoding(rows: CodingRow | CodingRow[] | null) {
+  const row = Array.isArray(rows) ? rows[0] : rows;
+  if (!row) return "No coding settings";
+  const names = row.languages.map((l) => (isCodeLanguage(l) ? CODE_LANGUAGES[l].label : l)).join(", ");
+  const samples = row.test_cases.filter((t) => t.is_sample).length;
+  const hidden = row.test_cases.length - samples;
+  return `${names} · ${samples} sample + ${hidden} hidden tests · ${row.time_limit_ms} ms`;
 }

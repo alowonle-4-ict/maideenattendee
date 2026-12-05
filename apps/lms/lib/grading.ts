@@ -31,7 +31,8 @@ export type Response =
   | { choice?: string }
   | { choices?: string[] }
   | { value?: boolean | number }
-  | { text?: string };
+  | { text?: string }
+  | { code?: string; language?: string }; // coding: marked by running tests, not here
 
 export function isAutoGraded(type: string): type is AutoGradedType {
   return (AUTO_GRADED_TYPES as readonly string[]).includes(type);

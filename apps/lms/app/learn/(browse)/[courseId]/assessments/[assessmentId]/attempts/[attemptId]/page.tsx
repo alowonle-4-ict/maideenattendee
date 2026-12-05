@@ -10,6 +10,9 @@ type Params = { params: Promise<{ courseId: string; assessmentId: string; attemp
 
 export const metadata: Metadata = { title: "Quiz attempt" };
 
+// Submitting runs coding answers against every test on the Judge0 server.
+export const maxDuration = 60;
+
 export default async function AttemptPage({ params }: Params) {
   const { courseId, assessmentId, attemptId } = await params;
   const loaded = await loadAttemptForUser(attemptId);

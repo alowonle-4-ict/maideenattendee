@@ -1,5 +1,8 @@
 import "server-only";
 
+import { CODE_LANGUAGES, isCodeLanguage, MAX_SOURCE_BYTES, type CodeLanguage } from "@/lib/code-languages";
+import { runTests, type CaseResult, type CodingProblem, type TestCase } from "@/lib/coding-runner";
+import { isJudgeConfigured } from "@/lib/judge0";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -58,6 +61,12 @@ export type StudentQuestion = {
   prompt: string;
   points: number;
   options: Option[];
+  /** Coding questions only: what the student may see (never hidden tests). */
+  coding?: {
+    languages: CodeLanguage[];
+    starter: Partial<Record<CodeLanguage, string>>;
+    samples: { input: string; expected: string }[];
+  };
 };
 
 const ASSESSMENT_COLUMNS =
@@ -199,6 +208,35 @@ export async function loadAttemptForUser(attemptId: string) {
   const byId = new Map((questions ?? []).map((q) => [q.id as string, q]));
   const shuffleOptions = (assessment as Assessment).shuffle_options;
 
+  // Coding questions: languages, starter code and sample tests only.
+  const codingIds = (questions ?? []).filter((q) => q.type === "coding").map((q) => q.id as string);
+  const codingById = new Map<string, NonNullable<StudentQuestion["coding"]>>();
+  if (codingIds.length) {
+    const [{ data: problems }, { data: samples }] = await Promise.all([
+      admin.from("coding_problems").select("question_id, languages, starter_code").in("question_id", codingIds),
+      admin
+        .from("test_cases")
+        .select("question_id, input, expected_output, position")
+        .in("question_id", codingIds)
+        .eq("is_sample", true)
+        .order("position"),
+    ]);
+    for (const p of problems ?? []) {
+      const languages = ((p.languages as string[]) ?? []).filter(isCodeLanguage);
+      const starter: Partial<Record<CodeLanguage, string>> = {};
+      for (const lang of languages) {
+        starter[lang] = (p.starter_code as Record<string, string>)?.[lang] ?? CODE_LANGUAGES[lang].starter;
+      }
+      codingById.set(p.question_id as string, {
+        languages,
+        starter,
+        samples: (samples ?? [])
+          .filter((t) => t.question_id === p.question_id)
+          .map((t) => ({ input: t.input as string, expected: t.expected_output as string })),
+      });
+    }
+  }
+
   const studentQuestions: StudentQuestion[] = order.flatMap((id) => {
     const q = byId.get(id);
     if (!q) return [];
@@ -211,6 +249,7 @@ export async function loadAttemptForUser(attemptId: string) {
         points: Number(overrides.get(id) ?? q.points),
         // Stable per attempt: seeded from the attempt and question ids.
         options: shuffleOptions ? shuffle(options, seededRandom(`${attemptId}:${id}`)) : options,
+        ...(codingById.has(id) ? { coding: codingById.get(id) } : {}),
       },
     ];
   });
@@ -247,6 +286,21 @@ export async function submitAttempt(attemptId: string, responses: Record<string,
   const keyById = new Map((keys ?? []).map((k) => [k.question_id as string, k.answer as AnswerKey]));
   const overrides = new Map((items ?? []).map((i) => [i.question_id as string, i.points_override as number | null]));
 
+  // Coding answers are marked by running every test on the Judge0 server.
+  const codingScores = new Map<string, { fraction: number; results: CaseResult[]; language: CodeLanguage; source: string }>();
+  if (!late && isJudgeConfigured()) {
+    for (const q of (questions ?? []).filter((q) => q.type === "coding")) {
+      const r = responses[q.id as string] as { code?: string; language?: string } | undefined;
+      if (!r?.code?.trim() || !r.language || !isCodeLanguage(r.language)) continue;
+      const loadedTests = await loadCodingTests(admin, q.id as string);
+      if (!loadedTests || !loadedTests.languages.includes(r.language)) continue;
+      const { results, fraction } = await runTests(loadedTests.problem, loadedTests.cases, r.language, r.code);
+      // A runner outage leaves the answer for manual marking instead of scoring 0.
+      if (results.some((x) => x.status === "error")) continue;
+      codingScores.set(q.id as string, { fraction, results, language: r.language, source: r.code });
+    }
+  }
+
   let score = 0;
   let maxScore = 0;
   let needsManualGrading = false;
@@ -258,8 +312,13 @@ export async function submitAttempt(attemptId: string, responses: Record<string,
     const response = late ? null : responses[id] ?? null;
     const key = keyById.get(id);
     let earned: number | null = null;
+    const coded = codingScores.get(id);
     if (isAutoGraded(q.type as string) && key) {
       earned = gradePoints(q.type as Parameters<typeof gradePoints>[0], key, response, points);
+      score += earned;
+    } else if (q.type === "coding" && (coded || late || !(response as { code?: string } | null)?.code?.trim())) {
+      // Blank or late coding answers score 0; run ones score by tests passed.
+      earned = coded ? Math.round(coded.fraction * points * 100) / 100 : 0;
       score += earned;
     } else {
       needsManualGrading = true;
@@ -274,10 +333,32 @@ export async function submitAttempt(attemptId: string, responses: Record<string,
     };
   });
 
-  const { error: answersError } = await admin
+  const { data: savedAnswers, error: answersError } = await admin
     .from("attempt_answers")
-    .upsert(rows, { onConflict: "attempt_id,question_id" });
+    .upsert(rows, { onConflict: "attempt_id,question_id" })
+    .select("id, question_id");
   if (answersError) return { ok: false, message: "Couldn't save your answers. Please try again." };
+
+  // Keep each marked program and its per-test results for the lecturer.
+  if (codingScores.size) {
+    const answerIdByQuestion = new Map((savedAnswers ?? []).map((a) => [a.question_id as string, a.id as string]));
+    await admin.from("code_submissions").insert(
+      [...codingScores].map(([questionId, c]) => ({
+        institution_id: assessment.institution_id,
+        course_id: assessment.course_id,
+        question_id: questionId,
+        student_id: attempt.student_id,
+        attempt_answer_id: answerIdByQuestion.get(questionId) ?? null,
+        kind: "submit",
+        language: c.language,
+        source: c.source,
+        status: "completed",
+        score: rows.find((r) => r.question_id === questionId)?.score ?? null,
+        results: c.results,
+        completed_at: new Date().toISOString(),
+      }))
+    );
+  }
 
   // Only an attempt still in progress is closed, so a double submit can't re-score it.
   const { error } = await admin
@@ -292,6 +373,75 @@ export async function submitAttempt(attemptId: string, responses: Record<string,
     .eq("status", "in_progress");
   if (error) return { ok: false, message: "Couldn't submit. Please try again." };
   return { ok: true };
+}
+
+type AdminLms = ReturnType<ReturnType<typeof createAdminClient>["schema"]>;
+
+async function loadCodingTests(admin: AdminLms, questionId: string) {
+  const [{ data: problem }, { data: cases }] = await Promise.all([
+    admin
+      .from("coding_problems")
+      .select("languages, time_limit_ms, memory_limit_kb, compare_mode, float_tolerance")
+      .eq("question_id", questionId)
+      .maybeSingle(),
+    admin.from("test_cases").select("id, input, expected_output, is_sample, weight").eq("question_id", questionId).order("position"),
+  ]);
+  if (!problem || !cases?.length) return null;
+  return {
+    languages: (problem.languages as string[]).filter(isCodeLanguage),
+    problem: problem as unknown as CodingProblem,
+    cases: cases as unknown as TestCase[],
+  };
+}
+
+type RunSamplesResult = { ok: true; results: CaseResult[] } | { ok: false; message: string };
+
+/** Runs a student's code against a coding question's sample tests only. */
+export async function runSampleTests(
+  attemptId: string,
+  questionId: string,
+  language: string,
+  source: string
+): Promise<RunSamplesResult> {
+  if (!isJudgeConfigured()) return { ok: false, message: "The code runner isn't set up yet. Your code is still saved when you submit." };
+  if (!isCodeLanguage(language)) return { ok: false, message: "Choose a language." };
+  if (!source.trim()) return { ok: false, message: "Write some code first." };
+  if (Buffer.byteLength(source, "utf8") > MAX_SOURCE_BYTES) return { ok: false, message: "Your code is too long." };
+
+  const loaded = await loadAttemptForUser(attemptId);
+  if (!loaded || loaded.attempt.status !== "in_progress") return { ok: false, message: "This attempt is closed." };
+  if (!loaded.attempt.question_order.includes(questionId)) return { ok: false, message: "Question not found." };
+  const deadline = attemptDeadline(loaded.attempt, loaded.assessment);
+  if (deadline !== null && Date.now() > deadline) return { ok: false, message: "Time is up." };
+
+  // Simple rate limit: 10 runs per minute per student.
+  const admin = createAdminClient().schema("lms");
+  const { count } = await admin
+    .from("code_submissions")
+    .select("id", { count: "exact", head: true })
+    .eq("student_id", loaded.attempt.student_id)
+    .eq("kind", "run")
+    .gte("created_at", new Date(Date.now() - 60_000).toISOString());
+  if ((count ?? 0) >= 10) return { ok: false, message: "Too many runs. Wait a minute and try again." };
+
+  const tests = await loadCodingTests(admin, questionId);
+  if (!tests || !tests.languages.includes(language)) return { ok: false, message: "That language isn't allowed here." };
+  const samples = tests.cases.filter((c) => c.is_sample);
+  const { results } = await runTests(tests.problem, samples, language, source);
+
+  await admin.from("code_submissions").insert({
+    institution_id: loaded.assessment.institution_id,
+    course_id: loaded.assessment.course_id,
+    question_id: questionId,
+    student_id: loaded.attempt.student_id,
+    kind: "run",
+    language,
+    source,
+    status: "completed",
+    results,
+    completed_at: new Date().toISOString(),
+  });
+  return { ok: true, results };
 }
 
 /** Small deterministic PRNG so option order stays the same on reload. */
