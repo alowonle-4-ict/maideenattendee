@@ -27,7 +27,7 @@ const responseSchema = z.record(
     z.object({ choice: z.string().max(20) }),
     z.object({ choices: z.array(z.string().max(20)).max(26) }),
     z.object({ value: z.union([z.boolean(), z.number()]) }),
-    z.object({ text: z.string().max(2000) }),
+    z.object({ text: z.string().max(10000) }),
     z.object({ code: z.string().max(65536), language: z.string().max(20) }),
   ])
 );

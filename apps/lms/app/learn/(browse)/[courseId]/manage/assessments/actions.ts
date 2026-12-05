@@ -132,7 +132,7 @@ export async function addQuestion(_prev: FormState, formData: FormData): Promise
     .object({
       courseId: uuid,
       assessmentId: uuid,
-      type: z.enum(AUTO_GRADED_TYPES),
+      type: z.enum([...AUTO_GRADED_TYPES, "essay"]),
       prompt: z.string().trim().min(1, "Write the question.").max(5000),
       points: z.coerce.number().min(0.25, "Marks must be at least 0.25.").max(100),
     })
@@ -146,7 +146,12 @@ export async function addQuestion(_prev: FormState, formData: FormData): Promise
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the question." };
   const { courseId, assessmentId, type, prompt, points } = parsed.data;
 
-  const fields = parseQuestionFields(type, {
+  // Essays are marked by hand; the optional guide is kept with the answer
+  // keys, so only course managers can read it.
+  const fields =
+    type === "essay"
+      ? ({ ok: true, content: {}, key: { guide: String(formData.get("guide") ?? "").trim().slice(0, 5000) } } as const)
+      : parseQuestionFields(type, {
     options: String(formData.get("options") ?? ""),
     correct: String(formData.get("correct") ?? ""),
     accepted: String(formData.get("accepted") ?? ""),

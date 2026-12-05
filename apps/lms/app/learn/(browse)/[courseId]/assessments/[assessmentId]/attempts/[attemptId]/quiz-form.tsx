@@ -258,6 +258,18 @@ function QuestionInput({
         />
       );
 
+    case "essay":
+      return (
+        <textarea
+          rows={8}
+          maxLength={10000}
+          value={(response as { text?: string } | undefined)?.text ?? ""}
+          onChange={(e) => onChange({ text: e.target.value })}
+          placeholder="Write your answer"
+          className="w-full rounded-lg border border-input bg-background px-3 py-2 leading-relaxed"
+        />
+      );
+
     case "coding":
       return (
         <CodingAnswer
