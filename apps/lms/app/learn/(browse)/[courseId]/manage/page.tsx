@@ -11,12 +11,13 @@ import { AddLessonForm, AddSectionForm, CourseSettingsForm } from "./forms";
 
 export const metadata: Metadata = { title: "Manage course" };
 
-type Params = { params: Promise<{ courseId: string }> };
+type Params = { params: Promise<{ courseId: string }>; searchParams: Promise<{ created?: string }> };
 
 const smallButton = "rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40";
 
-export default async function ManageCoursePage({ params }: Params) {
+export default async function ManageCoursePage({ params, searchParams }: Params) {
   const { courseId } = await params;
+  const { created } = await searchParams;
   const { course, canManage, settings, sections, lessons } = await loadCourse(courseId);
   if (!canManage) notFound();
 
@@ -37,6 +38,12 @@ export default async function ManageCoursePage({ params }: Params) {
           </Link>
         </div>
       </div>
+
+      {created ? (
+        <p role="status" className="rounded-lg bg-success/10 p-3 text-sm text-success">
+          Course created. Add a section and lessons below, then tick Published when it&apos;s ready.
+        </p>
+      ) : null}
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">Course settings</h2>

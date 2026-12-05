@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { CourseCard } from "@/components/course-card";
 import { LmsNotEnabled } from "@/components/lms-not-enabled";
 import { getLmsAccess } from "@/lib/access";
 import { loadCourseCards } from "@/lib/course-cards";
+import { courseCreatorMode } from "@/lib/course-create";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "My learning" };
@@ -23,18 +25,31 @@ export default async function LearnPage() {
 
   // Enrollment is MaideenAttendee's own course registration; teaching is its
   // lecturer assignment. RLS limits both to what this user may see.
-  const { learning, teaching } = await loadCourseCards(supabase, user.id);
+  const [{ learning, teaching }, creator] = await Promise.all([
+    loadCourseCards(supabase, user.id),
+    courseCreatorMode(supabase, user.id),
+  ]);
 
   return (
     <>
       <section className="bg-slate-900 text-white">
-        <div className="container py-10">
+        <div className="container flex flex-wrap items-end justify-between gap-4 py-10">
+          <div>
           <h1 className="font-display text-3xl font-bold sm:text-4xl">My learning</h1>
           <p className="mt-2 text-slate-300">
             {teaching.length > 0
               ? "Courses you teach and courses you're enrolled in."
               : "Pick up where you left off."}
           </p>
+          </div>
+          {creator ? (
+            <Link
+              href="/learn/new-course"
+              className="rounded-md bg-white px-4 py-2 text-sm font-bold text-slate-900 hover:bg-slate-100"
+            >
+              + New course
+            </Link>
+          ) : null}
         </div>
       </section>
 
