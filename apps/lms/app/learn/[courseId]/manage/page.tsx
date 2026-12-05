@@ -28,6 +28,12 @@ export default async function ManageCoursePage({ params }: Params) {
         </Link>
         <h1 className="font-display text-3xl font-bold">Manage {course.code}</h1>
         <p className="text-muted-foreground">{course.title}</p>
+        <Link
+          href={`/learn/${course.id}/manage/assessments`}
+          className="inline-block pt-2 text-sm font-medium text-primary hover:underline"
+        >
+          Quizzes →
+        </Link>
       </div>
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
