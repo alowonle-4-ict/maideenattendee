@@ -157,11 +157,11 @@ export function VideoPlayer({
   const percent = duration ? Math.min(100, Math.round((watched / duration) * 100)) : null;
 
   return (
-    <div className="space-y-2">
-      <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
+    <div>
+      <div className="aspect-video w-full overflow-hidden bg-black">
         <div ref={container} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="border-b px-4 py-2 text-xs text-muted-foreground sm:px-6">
         {completed
           ? "✓ Lesson complete"
           : percent !== null
