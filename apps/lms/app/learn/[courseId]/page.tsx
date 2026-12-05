@@ -13,8 +13,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function CoursePage({ params }: Params) {
   const { courseId } = await params;
-  const { course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
+  const { supabase, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
   const published = settings?.is_published ?? false;
+  // RLS returns only published quizzes to students, and all of them to managers.
+  const { data: quizzes } = await supabase
+    .schema("lms")
+    .from("assessments")
+    .select("id, title, is_published, closes_at")
+    .eq("course_id", courseId)
+    .order("created_at");
 
   if (!published && !canManage) {
     return (
@@ -128,6 +135,25 @@ export default async function CoursePage({ params }: Params) {
           })}
         </ol>
       )}
+
+      {(quizzes ?? []).length > 0 ? (
+        <section className="space-y-2">
+          <h2 className="font-semibold">Quizzes</h2>
+          <ul className="divide-y rounded-xl border bg-card">
+            {(quizzes ?? []).map((quiz) => (
+              <li key={quiz.id as string}>
+                <Link
+                  href={`/learn/${course.id}/assessments/${quiz.id}`}
+                  className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/60"
+                >
+                  <span className="flex-1">{quiz.title as string}</span>
+                  {!quiz.is_published ? <span className="text-xs text-warning">Draft</span> : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </main>
   );
 }
