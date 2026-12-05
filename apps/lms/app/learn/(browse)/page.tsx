@@ -1,0 +1,74 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+
+import { CourseCard } from "@/components/course-card";
+import { loadCourseCards } from "@/lib/course-cards";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = { title: "My learning" };
+
+export default async function LearnPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/learn");
+
+  // Enrollment is MaideenAttendee's own course registration; teaching is its
+  // lecturer assignment. RLS limits both to what this user may see.
+  const { learning, teaching } = await loadCourseCards(supabase, user.id);
+
+  return (
+    <>
+      <section className="bg-slate-900 text-white">
+        <div className="container py-10">
+          <h1 className="font-display text-3xl font-bold sm:text-4xl">My learning</h1>
+          <p className="mt-2 text-slate-300">
+            {teaching.length > 0
+              ? "Courses you teach and courses you're enrolled in."
+              : "Pick up where you left off."}
+          </p>
+        </div>
+      </section>
+
+      <main className="container space-y-12 py-10">
+        {teaching.length > 0 ? (
+          <CourseGrid heading="Teaching" mode="teaching" courses={teaching} />
+        ) : null}
+        <CourseGrid
+          heading={teaching.length > 0 ? "Learning" : "All courses"}
+          mode="learning"
+          courses={learning}
+          empty="You're not enrolled in any course yet. Your lecturer or institution adds you to courses in MaideenAttendee."
+        />
+      </main>
+    </>
+  );
+}
+
+function CourseGrid({
+  heading,
+  mode,
+  courses,
+  empty,
+}: {
+  heading: string;
+  mode: "learning" | "teaching";
+  courses: Awaited<ReturnType<typeof loadCourseCards>>["learning"];
+  empty?: string;
+}) {
+  return (
+    <section className="space-y-5">
+      <h2 className="font-display text-2xl font-bold">{heading}</h2>
+      {courses.length === 0 ? (
+        <p className="max-w-xl text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <div className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {courses.map((course) => (
+            <CourseCard key={course.id} course={course} mode={mode} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

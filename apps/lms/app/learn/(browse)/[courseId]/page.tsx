@@ -1,0 +1,194 @@
+import { Clock, FileText, ListChecks, PlayCircle } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { CourseThumbnail } from "@/components/course-card";
+import { Curriculum, formatTotal } from "@/components/curriculum";
+import { loadCourse } from "@/lib/courses";
+import { youtubeThumbnail } from "@/lib/youtube";
+
+type Params = { params: Promise<{ courseId: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { courseId } = await params;
+  const { course } = await loadCourse(courseId);
+  return { title: `${course.code} · ${course.title}` };
+}
+
+export default async function CoursePage({ params }: Params) {
+  const { courseId } = await params;
+  const { supabase, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
+  const published = settings?.is_published ?? false;
+
+  const [{ data: quizzes }, { data: lecturerRows }, { data: cover }] = await Promise.all([
+    // RLS returns only published quizzes to students, and all of them to managers.
+    supabase.schema("lms").from("assessments").select("id, title, is_published").eq("course_id", courseId).order("created_at"),
+    supabase.from("course_lecturers").select("lecturer:profiles(full_name)").eq("course_id", courseId),
+    supabase.schema("lms").from("course_settings").select("cover_image_url").eq("course_id", courseId).maybeSingle(),
+  ]);
+  const lecturers = ((lecturerRows ?? []) as unknown as { lecturer: { full_name: string } | null }[])
+    .map((r) => r.lecturer?.full_name)
+    .filter((n): n is string => Boolean(n));
+
+  // Lessons in the order the curriculum shows them.
+  const ordered = sections.flatMap((s) => lessons.filter((l) => l.section_id === s.id));
+  const completedIds = new Set(ordered.filter((l) => progress.get(l.id)?.completed_at).map((l) => l.id));
+  const percent = ordered.length ? Math.round((completedIds.size / ordered.length) * 100) : 0;
+  const nextLesson = ordered.find((l) => !completedIds.has(l.id)) ?? ordered[0];
+  const totalSeconds = ordered.reduce((sum, l) => sum + (l.duration_seconds ?? 0), 0);
+  const videoCount = ordered.filter((l) => l.kind === "video").length;
+  const firstVideo = ordered.find((l) => l.youtube_video_id)?.youtube_video_id;
+  const thumbnail = (cover?.cover_image_url as string | null) ?? (firstVideo ? youtubeThumbnail(firstVideo) : null);
+  const summary = settings?.summary ?? course.description;
+
+  const action = nextLesson
+    ? {
+        href: `/learn/${course.id}/lessons/${nextLesson.id}`,
+        label: completedIds.size === 0 ? "Start course" : completedIds.size === ordered.length ? "Review course" : "Continue learning",
+      }
+    : null;
+
+  return (
+    <>
+      {/* Dark hero, as on a Udemy course page */}
+      <section className="bg-slate-900 text-white">
+        <div className="container grid gap-8 py-10 lg:grid-cols-[1fr_340px]">
+          <div className="space-y-4">
+            <nav className="text-sm text-slate-300">
+              <Link href="/learn" className="hover:underline">
+                My learning
+              </Link>{" "}
+              › <span>{course.code}</span>
+            </nav>
+            <h1 className="font-display text-3xl font-bold leading-tight sm:text-4xl">{course.title}</h1>
+            {summary ? <p className="max-w-2xl text-lg text-slate-200">{summary}</p> : null}
+            {lecturers.length ? (
+              <p className="text-sm text-slate-300">
+                Taught by <span className="font-medium text-sky-300">{lecturers.join(", ")}</span>
+              </p>
+            ) : null}
+            <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <PlayCircle className="h-4 w-4" aria-hidden /> {videoCount} video{videoCount === 1 ? "" : "s"}
+              </span>
+              {formatTotal(totalSeconds) ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4" aria-hidden /> {formatTotal(totalSeconds)} total
+                </span>
+              ) : null}
+              {(quizzes ?? []).length ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <ListChecks className="h-4 w-4" aria-hidden /> {(quizzes ?? []).length} quiz
+                  {(quizzes ?? []).length === 1 ? "" : "zes"}
+                </span>
+              ) : null}
+            </p>
+            {canManage && !published ? (
+              <p className="inline-block rounded bg-amber-400/15 px-3 py-1 text-sm font-medium text-amber-300">
+                Draft: students can&apos;t see this course yet
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <main className="container grid gap-10 pb-16 lg:grid-cols-[1fr_340px]">
+        {/* Side card: floats over the hero on large screens, sits under it on phones */}
+        <aside className="order-first lg:order-last lg:-mt-48">
+          <div className="overflow-hidden rounded-lg border bg-card shadow-lg lg:sticky lg:top-20">
+            <CourseThumbnail code={course.code} url={thumbnail} />
+            <div className="space-y-4 p-5">
+              {!published && !canManage ? (
+                <p className="text-sm text-muted-foreground">
+                  This course isn&apos;t published yet. Your lecturer will publish it when the lessons are ready.
+                </p>
+              ) : action ? (
+                <Link
+                  href={action.href}
+                  className="block rounded-md bg-primary px-4 py-3 text-center font-bold text-primary-foreground hover:opacity-90"
+                >
+                  {action.label}
+                </Link>
+              ) : (
+                <p className="text-sm text-muted-foreground">No lessons yet.</p>
+              )}
+              {ordered.length > 0 && !canManage ? (
+                <div className="space-y-1">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {completedIds.size} of {ordered.length} lessons complete
+                  </p>
+                </div>
+              ) : null}
+              {canManage ? (
+                <Link
+                  href={`/learn/${course.id}/manage`}
+                  className="block rounded-md border px-4 py-2.5 text-center text-sm font-bold hover:bg-muted"
+                >
+                  Manage course
+                </Link>
+              ) : null}
+              <ul className="space-y-1.5 text-sm text-muted-foreground">
+                <li className="flex items-center gap-2">
+                  <PlayCircle className="h-4 w-4" aria-hidden /> Watch on phone or computer
+                </li>
+                <li className="flex items-center gap-2">
+                  <FileText className="h-4 w-4" aria-hidden /> Progress saved as you learn
+                </li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+
+        <div className="space-y-10 lg:pt-8">
+          {published || canManage ? (
+            <section className="space-y-3">
+              <h2 className="font-display text-2xl font-bold">Course content</h2>
+              <p className="text-sm text-muted-foreground">
+                {sections.length} section{sections.length === 1 ? "" : "s"} • {ordered.length} lecture
+                {ordered.length === 1 ? "" : "s"}
+                {formatTotal(totalSeconds) ? ` • ${formatTotal(totalSeconds)} total length` : ""}
+              </p>
+              {sections.length === 0 ? (
+                <p className="rounded-lg border p-5 text-sm text-muted-foreground">
+                  {canManage ? "No lessons yet. Use Manage course to add sections and lessons." : "No lessons yet."}
+                </p>
+              ) : (
+                <Curriculum
+                  courseId={course.id}
+                  sections={sections}
+                  lessons={lessons}
+                  completed={completedIds}
+                  showDrafts={canManage}
+                  variant="landing"
+                />
+              )}
+            </section>
+          ) : null}
+
+          {(quizzes ?? []).length > 0 && (published || canManage) ? (
+            <section className="space-y-3">
+              <h2 className="font-display text-2xl font-bold">Quizzes</h2>
+              <ul className="divide-y overflow-hidden rounded-lg border">
+                {(quizzes ?? []).map((quiz) => (
+                  <li key={quiz.id as string}>
+                    <Link
+                      href={`/learn/${course.id}/assessments/${quiz.id}`}
+                      className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/60"
+                    >
+                      <ListChecks className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      <span className="flex-1">{quiz.title as string}</span>
+                      {!quiz.is_published ? <span className="text-xs text-warning">Draft</span> : null}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      </main>
+    </>
+  );
+}
