@@ -102,6 +102,10 @@ export function describeKey(type: string, content: { options?: Option[] }, key: 
       const k = key as { value: number; tolerance?: number };
       return `Answer: ${k.value}${k.tolerance ? ` ± ${k.tolerance}` : ""}`;
     }
+    case "essay": {
+      const guide = (key as { guide?: string }).guide;
+      return guide ? `Marked by hand · guide: ${guide.length > 80 ? guide.slice(0, 80) + "…" : guide}` : "Marked by hand";
+    }
     default:
       return "";
   }

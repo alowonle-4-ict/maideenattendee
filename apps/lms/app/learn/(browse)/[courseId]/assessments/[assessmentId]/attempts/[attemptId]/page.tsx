@@ -75,10 +75,18 @@ export default async function AttemptPage({ params }: Params) {
           const none = score !== null && score <= 0;
           return (
             <li key={q.id} className="flex items-start justify-between gap-4 rounded-xl border bg-card p-4">
-              <p className="text-sm">
-                <span className="text-muted-foreground">{index + 1}. </span>
-                {q.prompt}
-              </p>
+              <div className="space-y-2">
+                <p className="text-sm">
+                  <span className="text-muted-foreground">{index + 1}. </span>
+                  {q.prompt}
+                </p>
+                {answer?.feedback ? (
+                  <p className="whitespace-pre-wrap rounded-lg bg-primary/5 p-2 text-sm">
+                    <span className="font-medium">Feedback: </span>
+                    {answer.feedback}
+                  </p>
+                ) : null}
+              </div>
               <span
                 className={`shrink-0 text-sm font-medium ${
                   score === null ? "text-muted-foreground" : full ? "text-success" : none ? "text-destructive" : "text-warning"

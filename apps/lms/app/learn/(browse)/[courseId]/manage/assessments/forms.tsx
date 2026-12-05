@@ -123,6 +123,7 @@ const TYPES = [
   ["true_false", "True / false"],
   ["short_answer", "Short answer"],
   ["numeric", "Numeric"],
+  ["essay", "Essay (marked by you)"],
 ] as const;
 
 export function AddQuestionForm({ courseId, assessmentId }: { courseId: string; assessmentId: string }) {
@@ -192,6 +193,13 @@ export function AddQuestionForm({ courseId, assessmentId }: { courseId: string; 
             Case-sensitive
           </label>
         </>
+      ) : null}
+
+      {type === "essay" ? (
+        <label className="block space-y-1 text-sm">
+          <span className="text-muted-foreground">Marking guide (optional, only you and other markers see it)</span>
+          <textarea name="guide" rows={3} maxLength={5000} placeholder="Key points a full-marks answer covers" className={input} />
+        </label>
       ) : null}
 
       {type === "numeric" ? (

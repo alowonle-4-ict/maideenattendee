@@ -24,6 +24,7 @@ const TYPE_LABELS: Record<string, string> = {
   short_answer: "Short answer",
   numeric: "Numeric",
   coding: "Coding",
+  essay: "Essay",
 };
 
 export default async function EditAssessmentPage({ params }: Params) {
@@ -82,9 +83,18 @@ export default async function EditAssessmentPage({ params }: Params) {
           ← Quizzes
         </Link>
         <h1 className="font-display text-3xl font-bold">{assessment.title}</h1>
-        <Link href={`/learn/${course.id}/assessments/${assessmentId}`} className="text-sm hover:underline">
-          Preview as a student →
-        </Link>
+        <div className="flex flex-wrap gap-5 text-sm">
+          <Link href={`/learn/${course.id}/assessments/${assessmentId}`} className="hover:underline">
+            Preview as a student →
+          </Link>
+          <Link href={`/learn/${course.id}/manage/assessments/${assessmentId}/marking`} className="font-medium text-primary hover:underline">
+            Marking
+            {(attempts ?? []).filter((a) => a.status === "submitted").length
+              ? ` (${(attempts ?? []).filter((a) => a.status === "submitted").length} waiting)`
+              : ""}{" "}
+            →
+          </Link>
+        </div>
       </div>
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
@@ -187,7 +197,14 @@ export default async function EditAssessmentPage({ params }: Params) {
                       <td className="px-4 py-2">{a.attempt_number as number}</td>
                       <td className="px-4 py-2">
                         {a.status === "submitted"
-                          ? "Needs marking"
+                          ? (
+                              <Link
+                                href={`/learn/${course.id}/manage/assessments/${assessmentId}/marking/${a.id}`}
+                                className="font-medium text-warning hover:underline"
+                              >
+                                Needs marking →
+                              </Link>
+                            )
                           : pct !== null
                             ? `${a.score} / ${a.max_score} (${pct}%)`
                             : "—"}

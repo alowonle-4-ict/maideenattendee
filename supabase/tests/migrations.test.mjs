@@ -94,6 +94,11 @@ const assessment = (await db.query("insert into lms.assessments (institution_id,
 await db.query("insert into lms.assessments (institution_id, course_id, title, is_published) values ($1,$2,'Hidden quiz',false)", A);
 await db.query("insert into lms.assessment_items (institution_id, assessment_id, question_id) values ($1,$2,$3)", [id.instA, assessment, q]);
 const attempt = (await db.query("insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number) values ($1,$2,$3,$4,1) returning id", [id.instA, assessment, id.courseA, id.studentA])).rows[0].id;
+// An essay-style answer waiting for marking.
+const answerId = (await db.query(
+  "insert into lms.attempt_answers (institution_id, attempt_id, question_id, response) values ($1,$2,$3,'{\"text\":\"My answer\"}') returning id",
+  [id.instA, attempt, q]
+)).rows[0].id;
 const live = (await db.query(
   "insert into lms.live_sessions (institution_id, course_id, provider, title, starts_at, duration_minutes, external_meeting_id, attendance_session_id) values ($1,$2,'zoom','Live 1', now(), 60, '123', $3) returning id",
   [...A, id.attSession]
@@ -148,6 +153,8 @@ check("updates own lesson progress", !r.error, r.error);
 r = await as("studentA", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id) values ($1,$2,$3,$4)", [id.studentA2, lessonId, ...A]);
 check("cannot write another student's progress", !!r.error);
 check("sees own attempt", (await count("studentA", "lms.attempts")) === 1);
+r = await as("studentA", "update lms.attempt_answers set score = 99 where attempt_id = $1 returning id", [attempt]);
+check("cannot mark own answers", r.rows.length === 0);
 r = await as("studentA", "insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number) values ($1,$2,$3,$4,2)", [id.instA, assessment, id.courseA, id.studentA]);
 check("cannot create attempts directly", !!r.error);
 r = await as("studentA", "update lms.attempts set score = 100 where id = $1 returning id", [attempt]);
@@ -175,6 +182,8 @@ check("adds a section", !r.error, r.error);
 r = await as("lecturerA", "update lms.attempts set score = 7, status = 'graded' where id = $1 returning id", [attempt]);
 check("grades an attempt", r.rows.length === 1, r.error);
 check("sees all live participants", (await count("lecturerA", "lms.live_participants")) === 3);
+r = await as("lecturerA", "update lms.attempt_answers set score = 1, feedback = 'Well argued' where id = $1 returning id", [answerId]);
+check("marks an answer and leaves feedback", r.rows.length === 1, r.error);
 r = await as("lecturerA", "insert into lms.course_staff (institution_id, course_id, user_id) values ($1,$2,$3)", [...A, id.lecturerA2]);
 check("cannot assign course staff", !!r.error);
 
@@ -207,6 +216,8 @@ check("unregistered participant is rejected", r.rows[0]?.res?.code === "NOT_REGI
 r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentLate], "service_role");
 check("late joiner is recorded as late", r.rows[0]?.res?.status === "late", r.error ?? JSON.stringify(r.rows[0]?.res));
 check("student sees the online record in attendee app", (await count("studentA", "public.attendance_records")) === 1);
+r = await as("studentA", "select feedback from lms.attempt_answers where id = $1", [answerId]);
+check("student reads the lecturer's feedback", r.rows[0]?.feedback === "Well argued", JSON.stringify(r.rows));
 
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);

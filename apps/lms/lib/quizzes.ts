@@ -201,7 +201,7 @@ export async function loadAttemptForUser(attemptId: string) {
   const [{ data: questions }, { data: items }, { data: answers }] = await Promise.all([
     admin.from("questions").select("id, type, prompt, points, content").in("id", order),
     admin.from("assessment_items").select("question_id, points_override").eq("assessment_id", attempt.assessment_id),
-    lms.from("attempt_answers").select("question_id, response, score").eq("attempt_id", attemptId),
+    lms.from("attempt_answers").select("question_id, response, score, feedback").eq("attempt_id", attemptId),
   ]);
 
   const overrides = new Map((items ?? []).map((i) => [i.question_id as string, i.points_override as number | null]));
@@ -259,7 +259,10 @@ export async function loadAttemptForUser(attemptId: string) {
     assessment: assessment as Assessment,
     questions: studentQuestions,
     answers: new Map(
-      (answers ?? []).map((a) => [a.question_id as string, { response: a.response as Response, score: a.score as number | null }])
+      (answers ?? []).map((a) => [
+        a.question_id as string,
+        { response: a.response as Response, score: a.score as number | null, feedback: a.feedback as string | null },
+      ])
     ),
   };
 }
@@ -316,6 +319,8 @@ export async function submitAttempt(attemptId: string, responses: Record<string,
     if (isAutoGraded(q.type as string) && key) {
       earned = gradePoints(q.type as Parameters<typeof gradePoints>[0], key, response, points);
       score += earned;
+    } else if (q.type === "essay" && (late || !(response as { text?: string } | null)?.text?.trim())) {
+      earned = 0;
     } else if (q.type === "coding" && (coded || late || !(response as { code?: string } | null)?.code?.trim())) {
       // Blank or late coding answers score 0; run ones score by tests passed.
       earned = coded ? Math.round(coded.fraction * points * 100) / 100 : 0;
@@ -442,6 +447,50 @@ export async function runSampleTests(
     completed_at: new Date().toISOString(),
   });
   return { ok: true, results };
+}
+
+/**
+ * Re-runs every test for one coding answer and stores the new mark. The
+ * caller must already have checked the user manages the course.
+ */
+export async function remarkCodingAnswer(attemptId: string, questionId: string, markerId: string) {
+  if (!isJudgeConfigured()) return { ok: false as const, message: "The code runner isn't set up." };
+  const admin = createAdminClient().schema("lms");
+  const [{ data: answer }, { data: attempt }, { data: item }, { data: question }] = await Promise.all([
+    admin.from("attempt_answers").select("id, response").eq("attempt_id", attemptId).eq("question_id", questionId).maybeSingle(),
+    admin.from("attempts").select("id, institution_id, course_id, student_id, assessment_id").eq("id", attemptId).maybeSingle(),
+    admin.from("assessment_items").select("points_override, assessment_id").eq("question_id", questionId).limit(1).maybeSingle(),
+    admin.from("questions").select("points").eq("id", questionId).maybeSingle(),
+  ]);
+  const r = answer?.response as { code?: string; language?: string } | null;
+  if (!answer || !attempt || !question || !r?.code?.trim() || !r.language || !isCodeLanguage(r.language)) {
+    return { ok: false as const, message: "There's no code to run for this answer." };
+  }
+  const tests = await loadCodingTests(admin, questionId);
+  if (!tests) return { ok: false as const, message: "This question has no tests." };
+  const { results, fraction } = await runTests(tests.problem, tests.cases, r.language, r.code);
+  if (results.some((x) => x.status === "error")) return { ok: false as const, message: "The code runner didn't respond. Try again." };
+
+  const points = Number(item?.points_override ?? question.points);
+  const score = Math.round(fraction * points * 100) / 100;
+  await Promise.all([
+    admin.from("attempt_answers").update({ score, graded_by: markerId, graded_at: new Date().toISOString() }).eq("id", answer.id),
+    admin.from("code_submissions").insert({
+      institution_id: attempt.institution_id,
+      course_id: attempt.course_id,
+      question_id: questionId,
+      student_id: attempt.student_id,
+      attempt_answer_id: answer.id,
+      kind: "submit",
+      language: r.language,
+      source: r.code,
+      status: "completed",
+      score,
+      results,
+      completed_at: new Date().toISOString(),
+    }),
+  ]);
+  return { ok: true as const, score };
 }
 
 /** Small deterministic PRNG so option order stays the same on reload. */
