@@ -5,9 +5,11 @@ import { notFound } from "next/navigation";
 import { CODE_LANGUAGES, isCodeLanguage } from "@/lib/code-languages";
 import { loadCourse } from "@/lib/courses";
 import type { AnswerKey, Option } from "@/lib/grading";
+import { isAiMarkingConfigured } from "@/lib/ai-marking";
 import { isJudgeConfigured } from "@/lib/judge0";
 
 import { rerunCodingTests } from "../actions";
+import { AiSuggest } from "./ai-suggest";
 import { MarkForm } from "./mark-form";
 
 export const metadata: Metadata = { title: "Mark attempt" };
@@ -68,6 +70,7 @@ export default async function MarkAttemptPage({ params }: Params) {
     if (key && !latestRun.has(key)) latestRun.set(key, { results: (s.results as CaseResult[]) ?? [], language: s.language as string });
   }
   const runnerReady = isJudgeConfigured();
+  const aiReady = isAiMarkingConfigured();
 
   const questions = ((items ?? []) as unknown as { points_override: number | null; question: QuestionRow | null }[])
     .filter((i) => i.question)
@@ -152,6 +155,10 @@ export default async function MarkAttemptPage({ params }: Params) {
                     </button>
                   ) : null}
                 </div>
+              ) : null}
+
+              {q.type === "essay" && aiReady && typeof response?.text === "string" && response.text.trim() ? (
+                <AiSuggest courseId={course.id} attemptId={attemptId} questionId={q.id} />
               ) : null}
 
               <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">

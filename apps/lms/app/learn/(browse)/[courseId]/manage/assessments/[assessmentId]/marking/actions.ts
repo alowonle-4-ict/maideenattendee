@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { attemptTotals, parseMarks } from "@/lib/marking";
+import { suggestEssayMark } from "@/lib/ai-marking";
 import { remarkCodingAnswer } from "@/lib/quizzes";
 import { createClient } from "@/lib/supabase/server";
 
@@ -146,4 +147,42 @@ export async function rerunCodingTests(formData: FormData) {
       .neq("status", "in_progress");
   }
   refresh(parsed.data.courseId, parsed.data.assessmentId, parsed.data.attemptId);
+}
+
+/**
+ * Asks Claude for a suggested mark and feedback on one essay answer. Returns
+ * the suggestion only; nothing is saved until the lecturer presses Save.
+ */
+export async function suggestAiMark(courseId: string, attemptId: string, questionId: string) {
+  const ids = z.object({ courseId: uuid, attemptId: uuid, questionId: uuid }).safeParse({ courseId, attemptId, questionId });
+  if (!ids.success) return { ok: false as const, message: "Something's missing. Reload and try again." };
+  const ctx = await managerClient(courseId);
+  if (!ctx) return { ok: false as const, message: "You don't manage this course." };
+  const lms = ctx.supabase.schema("lms");
+
+  // Managers can read the question, its guide and the answer under lms RLS.
+  const [{ data: answer }, { data: question }, { data: attempt }] = await Promise.all([
+    lms.from("attempt_answers").select("response").eq("attempt_id", attemptId).eq("question_id", questionId).maybeSingle(),
+    lms.from("questions").select("type, prompt, points, course_id, question_keys(answer)").eq("id", questionId).maybeSingle(),
+    lms.from("attempts").select("assessment_id").eq("id", attemptId).maybeSingle(),
+  ]);
+  if (!question || question.course_id !== courseId || !attempt) return { ok: false as const, message: "Question not found." };
+  if (question.type !== "essay") return { ok: false as const, message: "AI marking is only for essay questions." };
+
+  const { data: item } = await lms
+    .from("assessment_items")
+    .select("points_override")
+    .eq("assessment_id", attempt.assessment_id)
+    .eq("question_id", questionId)
+    .maybeSingle();
+  const keys = question.question_keys as unknown as { answer: { guide?: string } } | { answer: { guide?: string } }[] | null;
+  const guide = (Array.isArray(keys) ? keys[0] : keys)?.answer?.guide ?? null;
+  const text = (answer?.response as { text?: string } | null)?.text ?? "";
+
+  return suggestEssayMark({
+    question: question.prompt as string,
+    guide,
+    maxPoints: Number(item?.points_override ?? question.points),
+    answer: text,
+  });
 }
