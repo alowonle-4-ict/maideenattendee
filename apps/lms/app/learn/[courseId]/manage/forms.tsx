@@ -1,0 +1,117 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+
+import { addLesson, addSection, saveCourseSettings, type FormState } from "./actions";
+
+const initial: FormState = { ok: false, message: null };
+
+const input = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+const button =
+  "rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60";
+
+function Message({ state }: { state: FormState }) {
+  if (!state.message) return null;
+  return (
+    <p role="status" className={`text-sm ${state.ok ? "text-success" : "text-destructive"}`}>
+      {state.message}
+    </p>
+  );
+}
+
+/** Clears a form after a successful submit. */
+function useResetOnSuccess(state: FormState) {
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state.ok) ref.current?.reset();
+  }, [state]);
+  return ref;
+}
+
+export function CourseSettingsForm({
+  courseId,
+  summary,
+  isPublished,
+}: {
+  courseId: string;
+  summary: string;
+  isPublished: boolean;
+}) {
+  const [state, action, pending] = useActionState(saveCourseSettings, initial);
+  return (
+    <form action={action} className="space-y-3">
+      <input type="hidden" name="courseId" value={courseId} />
+      <label className="block space-y-1.5 text-sm font-medium">
+        <span>Course summary (shown to students)</span>
+        <textarea name="summary" defaultValue={summary} rows={3} maxLength={1000} className={input} />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isPublished" defaultChecked={isPublished} className="h-4 w-4" />
+        <span>Published: registered students can see this course and its published lessons</span>
+      </label>
+      <div className="flex items-center gap-3">
+        <button type="submit" disabled={pending} className={button}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function AddSectionForm({ courseId }: { courseId: string }) {
+  const [state, action, pending] = useActionState(addSection, initial);
+  const ref = useResetOnSuccess(state);
+  return (
+    <form ref={ref} action={action} className="flex flex-wrap items-start gap-2">
+      <input type="hidden" name="courseId" value={courseId} />
+      <input name="title" placeholder="New section title, e.g. Week 1: Variables" required maxLength={160} className={`${input} flex-1`} />
+      <button type="submit" disabled={pending} className={button}>
+        {pending ? "Adding…" : "Add section"}
+      </button>
+      <div className="w-full">
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function AddLessonForm({ courseId, sectionId }: { courseId: string; sectionId: string }) {
+  const [state, action, pending] = useActionState(addLesson, initial);
+  const [kind, setKind] = useState<"video" | "article">("video");
+  const ref = useResetOnSuccess(state);
+
+  return (
+    <form ref={ref} action={action} className="space-y-2 rounded-lg border border-dashed p-3">
+      <input type="hidden" name="courseId" value={courseId} />
+      <input type="hidden" name="sectionId" value={sectionId} />
+      <div className="flex gap-4 text-sm">
+        {(["video", "article"] as const).map((value) => (
+          <label key={value} className="flex items-center gap-1.5">
+            <input type="radio" name="kind" value={value} checked={kind === value} onChange={() => setKind(value)} />
+            {value === "video" ? "YouTube video" : "Reading"}
+          </label>
+        ))}
+      </div>
+      {kind === "video" ? (
+        <input name="youtube" placeholder="YouTube link, e.g. https://youtu.be/…" required className={input} />
+      ) : null}
+      <input
+        name="title"
+        placeholder={kind === "video" ? "Title (leave blank to use the video's title)" : "Lesson title"}
+        required={kind === "article"}
+        maxLength={200}
+        className={input}
+      />
+      {kind === "article" ? (
+        <textarea name="body" placeholder="Lesson text" rows={5} required maxLength={20000} className={input} />
+      ) : null}
+      <div className="flex items-center gap-3">
+        <button type="submit" disabled={pending} className={button}>
+          {pending ? "Adding…" : "Add lesson"}
+        </button>
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
