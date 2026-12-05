@@ -1,0 +1,208 @@
+// Migration test: `npm run db:test` from the repo root.
+//
+// Applies every migration in supabase/migrations (each in its own transaction,
+// as `supabase db push` does) to an in-memory Postgres (PGlite, no Docker
+// needed), then checks the lms schema's access rules and the live-attendance
+// bridge by querying as different users, the way PostgREST does.
+//
+// supabase-stubs.sql stands in for what a Supabase project provides before
+// migrations run (API roles, auth.users/auth.uid(), storage). It does not
+// test Supabase's real auth service or API layer.
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const MIGRATIONS = join(here, "..", "migrations");
+const db = new PGlite({ extensions: { pgcrypto } });
+
+await db.exec(readFileSync(join(here, "supabase-stubs.sql"), "utf8"));
+
+for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
+  try {
+    await db.exec(`begin;\n${readFileSync(join(MIGRATIONS, file), "utf8")}\ncommit;`);
+    console.log(`applied  ${file}`);
+  } catch (error) {
+    console.log(`FAILED   ${file}\n  ${error.message}`);
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------- seed data
+const id = {};
+for (const name of [
+  "instA", "instB", "adminA", "lecturerA", "lecturerA2", "studentA", "studentA2", "studentLate", "lecturerB",
+  "courseA", "courseB", "attSession",
+]) {
+  id[name] = (await db.query("select gen_random_uuid() as v")).rows[0].v;
+}
+
+// Seed as the server would: the service-role claim lets provisioning set
+// admin-managed profile fields (see protect_profile_fields).
+await db.query("select set_config('request.jwt.claim.role', 'service_role', false)");
+
+async function user(key, institution, role, extra = "") {
+  await db.query("insert into auth.users (id, email) values ($1, $2)", [id[key], `${key}@test.local`]);
+  await db.query(`update public.profiles set institution_id = $2 ${extra} where id = $1`, [id[key], institution]);
+  await db.query("insert into public.user_roles (user_id, institution_id, role) values ($1, $2, $3)", [
+    id[key], institution, role,
+  ]);
+}
+
+await db.query("insert into public.institutions (id, name, slug, email, status) values ($1,'A','a','a@x','active'),($2,'B','b','b@x','active')", [id.instA, id.instB]);
+await db.query("insert into public.institution_settings (institution_id) values ($1),($2)", [id.instA, id.instB]);
+await user("adminA", id.instA, "institution_admin");
+await user("lecturerA", id.instA, "lecturer");
+await user("lecturerA2", id.instA, "lecturer");
+await user("studentA", id.instA, "student", ", matric_number = 'A001'");
+await user("studentA2", id.instA, "student", ", matric_number = 'A002'");
+await user("studentLate", id.instA, "student", ", matric_number = 'A003'");
+await user("lecturerB", id.instB, "lecturer");
+
+await db.query("insert into public.courses (id, institution_id, code, title) values ($1,$2,'CSC101','Intro'),($3,$4,'CSC201','Other')", [id.courseA, id.instA, id.courseB, id.instB]);
+await db.query("insert into public.course_lecturers (institution_id, course_id, lecturer_id) values ($1,$2,$3)", [id.instA, id.courseA, id.lecturerA]);
+await db.query("insert into public.course_lecturers (institution_id, course_id, lecturer_id) values ($1,$2,$3)", [id.instB, id.courseB, id.lecturerB]);
+await db.query("insert into public.course_registrations (institution_id, course_id, student_id) values ($1,$2,$3),($1,$2,$4)", [id.instA, id.courseA, id.studentA, id.studentLate]);
+await db.query(
+  `insert into public.attendance_sessions (id, institution_id, course_id, lecturer_id, title, class_date, opens_at, closes_at, status)
+   values ($1,$2,$3,$4,'Live 1', current_date, now() - interval '10 minutes', now() + interval '1 hour', 'open')`,
+  [id.attSession, id.instA, id.courseA, id.lecturerA]
+);
+
+const A = [id.instA, id.courseA];
+await db.query("insert into lms.course_settings (course_id, institution_id, is_published) values ($2,$1,true)", A);
+const section = (await db.query("insert into lms.sections (institution_id, course_id, title) values ($1,$2,'Week 1') returning id", A)).rows[0].id;
+await db.query(
+  `insert into lms.lessons (institution_id, course_id, section_id, kind, title, youtube_video_id, is_published, available_from) values
+   ($1,$2,$3,'video','Published','dQw4w9WgXcQ',true,null),
+   ($1,$2,$3,'video','Draft','dQw4w9WgXcQ',false,null),
+   ($1,$2,$3,'article','Next week',null,true, now() + interval '7 days')`,
+  [...A, section]
+);
+const lessonId = (await db.query("select id from lms.lessons where title='Published'")).rows[0].id;
+const q = (await db.query("insert into lms.questions (institution_id, course_id, type, prompt) values ($1,$2,'coding','Sum two numbers') returning id", A)).rows[0].id;
+await db.query("insert into lms.question_keys (question_id, institution_id, answer) values ($1,$2,'{\"x\":1}')", [q, id.instA]);
+await db.query("insert into lms.coding_problems (question_id, institution_id, languages) values ($1,$2,'{python}')", [q, id.instA]);
+await db.query("insert into lms.test_cases (institution_id, question_id, input, expected_output, is_sample) values ($1,$2,'1 2','3',true),($1,$2,'5 5','10',false)", [id.instA, q]);
+const assessment = (await db.query("insert into lms.assessments (institution_id, course_id, title, is_published) values ($1,$2,'Quiz 1',true) returning id", A)).rows[0].id;
+await db.query("insert into lms.assessments (institution_id, course_id, title, is_published) values ($1,$2,'Hidden quiz',false)", A);
+await db.query("insert into lms.assessment_items (institution_id, assessment_id, question_id) values ($1,$2,$3)", [id.instA, assessment, q]);
+const attempt = (await db.query("insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number) values ($1,$2,$3,$4,1) returning id", [id.instA, assessment, id.courseA, id.studentA])).rows[0].id;
+const live = (await db.query(
+  "insert into lms.live_sessions (institution_id, course_id, provider, title, starts_at, duration_minutes, external_meeting_id, attendance_session_id) values ($1,$2,'zoom','Live 1', now(), 60, '123', $3) returning id",
+  [...A, id.attSession]
+)).rows[0].id;
+await db.query("insert into lms.live_participants (institution_id, live_session_id, student_id, first_joined_at, total_seconds) values ($1,$2,$3, now() - interval '5 minutes', 3000)", [id.instA, live, id.studentA]);
+await db.query("insert into lms.live_participants (institution_id, live_session_id, student_id, first_joined_at, total_seconds) values ($1,$2,$3, now(), 3000)", [id.instA, live, id.studentA2]);
+// Joined 20 minutes after the session opened; the default late threshold is 15.
+await db.query("insert into lms.live_participants (institution_id, live_session_id, student_id, first_joined_at, total_seconds) values ($1,$2,$3, now() + interval '10 minutes', 2400)", [id.instA, live, id.studentLate]);
+
+await db.query("select set_config('request.jwt.claim.role', '', false)");
+
+// ---------------------------------------------------------------- helpers
+let passed = 0;
+let failed = 0;
+function check(label, ok, detail = "") {
+  if (ok) passed += 1;
+  else failed += 1;
+  console.log(`${ok ? "  ok  " : "  FAIL"} ${label}${ok || !detail ? "" : `  (${detail})`}`);
+}
+
+// Run a query as a signed-in user (role authenticated + JWT sub), like PostgREST does.
+async function as(userKey, sql, params = [], role = "authenticated") {
+  await db.exec("begin");
+  try {
+    await db.query("select set_config('request.jwt.claim.sub', $1, true)", [userKey ? id[userKey] : ""]);
+    await db.query("select set_config('request.jwt.claim.role', $1, true)", [role]);
+    await db.exec(`set local role ${role}`);
+    const result = await db.query(sql, params);
+    await db.exec("commit");
+    return { rows: result.rows, error: null };
+  } catch (error) {
+    await db.exec("rollback");
+    return { rows: [], error: error.message };
+  }
+}
+const count = async (userKey, table) => (await as(userKey, `select count(*)::int as n from ${table}`)).rows[0]?.n;
+
+// ---------------------------------------------------------------- tests
+console.log("\nregistered student (studentA)");
+check("sees the course settings", (await count("studentA", "lms.course_settings")) === 1);
+check("sees only published, available lessons", (await count("studentA", "lms.lessons")) === 1);
+check("cannot read questions", (await count("studentA", "lms.questions")) === 0);
+check("cannot read answer keys", (await count("studentA", "lms.question_keys")) === 0);
+check("cannot read test cases", (await count("studentA", "lms.test_cases")) === 0);
+check("cannot read coding problems", (await count("studentA", "lms.coding_problems")) === 0);
+check("sees only published assessments", (await count("studentA", "lms.assessments")) === 1);
+check("cannot read assessment items", (await count("studentA", "lms.assessment_items")) === 0);
+let r = await as("studentA", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id, watched_seconds) values ($1,$2,$3,$4,30)", [id.studentA, lessonId, ...A]);
+check("records own lesson progress", !r.error, r.error);
+r = await as("studentA", "update lms.lesson_progress set watched_seconds = 60 where student_id = $1", [id.studentA]);
+check("updates own lesson progress", !r.error, r.error);
+r = await as("studentA", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id) values ($1,$2,$3,$4)", [id.studentA2, lessonId, ...A]);
+check("cannot write another student's progress", !!r.error);
+check("sees own attempt", (await count("studentA", "lms.attempts")) === 1);
+r = await as("studentA", "insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number) values ($1,$2,$3,$4,2)", [id.instA, assessment, id.courseA, id.studentA]);
+check("cannot create attempts directly", !!r.error);
+r = await as("studentA", "update lms.attempts set score = 100 where id = $1 returning id", [attempt]);
+check("cannot change own score", r.rows.length === 0);
+r = await as("studentA", "insert into lms.code_submissions (institution_id, course_id, question_id, student_id, kind, language, source) values ($1,$2,$3,$4,'submit','python','print(3)')", [...A, q, id.studentA]);
+check("cannot insert code submissions directly", !!r.error);
+check("sees only own live participation", (await count("studentA", "lms.live_participants")) === 1);
+r = await as("studentA", "select lms.record_live_attendance($1,$2)", [live, id.studentA]);
+check("cannot call record_live_attendance", !!r.error && /permission denied/.test(r.error), r.error);
+
+console.log("\nunregistered student (studentA2), same institution");
+check("does not see course settings", (await count("studentA2", "lms.course_settings")) === 0);
+check("does not see lessons", (await count("studentA2", "lms.lessons")) === 0);
+r = await as("studentA2", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id) values ($1,$2,$3,$4)", [id.studentA2, lessonId, ...A]);
+check("cannot record progress", !!r.error);
+
+console.log("\nassigned lecturer (lecturerA)");
+check("sees all lessons incl. drafts", (await count("lecturerA", "lms.lessons")) === 3);
+check("sees questions", (await count("lecturerA", "lms.questions")) === 1);
+check("sees answer keys", (await count("lecturerA", "lms.question_keys")) === 1);
+check("sees all test cases", (await count("lecturerA", "lms.test_cases")) === 2);
+check("sees all assessments", (await count("lecturerA", "lms.assessments")) === 2);
+r = await as("lecturerA", "insert into lms.sections (institution_id, course_id, title) values ($1,$2,'Week 2')", A);
+check("adds a section", !r.error, r.error);
+r = await as("lecturerA", "update lms.attempts set score = 7, status = 'graded' where id = $1 returning id", [attempt]);
+check("grades an attempt", r.rows.length === 1, r.error);
+check("sees all live participants", (await count("lecturerA", "lms.live_participants")) === 3);
+r = await as("lecturerA", "insert into lms.course_staff (institution_id, course_id, user_id) values ($1,$2,$3)", [...A, id.lecturerA2]);
+check("cannot assign course staff", !!r.error);
+
+console.log("\nunassigned lecturer (lecturerA2), before and after TA assignment");
+check("sees nothing before assignment", (await count("lecturerA2", "lms.lessons")) === 0);
+r = await as("adminA", "insert into lms.course_staff (institution_id, course_id, user_id) values ($1,$2,$3)", [...A, id.lecturerA2]);
+check("admin assigns them as TA", !r.error, r.error);
+check("TA sees all lessons", (await count("lecturerA2", "lms.lessons")) === 3);
+check("TA sees answer keys", (await count("lecturerA2", "lms.question_keys")) === 1);
+
+console.log("\nother institution (lecturerB)");
+check("sees no lessons", (await count("lecturerB", "lms.lessons")) === 0);
+check("sees no questions", (await count("lecturerB", "lms.questions")) === 0);
+r = await as("lecturerB", "insert into lms.sections (institution_id, course_id, title) values ($1,$2,'x')", A);
+check("cannot add content to another institution's course", !!r.error);
+
+console.log("\ninstitution admin (adminA)");
+check("sees all lessons", (await count("adminA", "lms.lessons")) === 3);
+
+console.log("\nlive attendance bridge (service role)");
+r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentA], "service_role");
+check("records attendance for registered participant", r.rows[0]?.res?.code === "SUCCESS", r.error ?? JSON.stringify(r.rows[0]?.res));
+check("status is present (joined on time)", r.rows[0]?.res?.status === "present", JSON.stringify(r.rows[0]?.res));
+const rec = (await db.query("select method::text, recorded_by, sync_source::text, device_info from public.attendance_records where student_id = $1", [id.studentA])).rows[0];
+check("record method is 'online' with no recorder", rec?.method === "online" && rec?.recorded_by === null, JSON.stringify(rec));
+r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentA], "service_role");
+check("second call is a duplicate, not an error", r.rows[0]?.res?.code === "DUPLICATE", JSON.stringify(r.rows[0]?.res));
+r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentA2], "service_role");
+check("unregistered participant is rejected", r.rows[0]?.res?.code === "NOT_REGISTERED", JSON.stringify(r.rows[0]?.res));
+r = await as(null, "select lms.record_live_attendance($1,$2) as res", [live, id.studentLate], "service_role");
+check("late joiner is recorded as late", r.rows[0]?.res?.status === "late", r.error ?? JSON.stringify(r.rows[0]?.res));
+check("student sees the online record in attendee app", (await count("studentA", "public.attendance_records")) === 1);
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
