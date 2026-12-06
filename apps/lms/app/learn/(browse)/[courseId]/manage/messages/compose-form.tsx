@@ -11,7 +11,17 @@ const field =
 
 export type Student = { id: string; name: string; matric: string | null; progress: number };
 
-export function ComposeForm({ courseId, students, preselected }: { courseId: string; students: Student[]; preselected: string[] }) {
+export function ComposeForm({
+  courseId,
+  students,
+  preselected,
+  emailed = false,
+}: {
+  courseId: string;
+  students: Student[];
+  preselected: string[];
+  emailed?: boolean;
+}) {
   const [state, action, pending] = useActionState(sendMessage, initial);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(preselected.filter((id) => students.some((s) => s.id === id))));
   const [filter, setFilter] = useState("");
@@ -92,7 +102,7 @@ export function ComposeForm({ courseId, students, preselected }: { courseId: str
         >
           <Send className="h-4 w-4" aria-hidden /> {pending ? "Sending…" : `Send to ${chosen.size} student${chosen.size === 1 ? "" : "s"}`}
         </button>
-        <span className="text-xs text-muted-foreground">Each student gets a private copy; they can&apos;t see who else received it.</span>
+        <span className="text-xs text-muted-foreground">Each student gets a private copy; they can&apos;t see who else received it.{emailed ? " They're also emailed (unless they've turned that off)." : ""}</span>
       </div>
       {state.message ? (
         <p role="alert" className="text-sm text-destructive">

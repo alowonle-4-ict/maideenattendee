@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { emailMessage } from "@/lib/email";
 import { createClient } from "@/lib/supabase/server";
 
 // Sending and deleting staff messages. lms.send_message checks the user
@@ -34,6 +36,8 @@ export async function sendMessage(_prev: SendState, formData: FormData): Promise
   if (error || typeof data !== "string") {
     return { ok: false, message: error?.message.includes("registered") ? "None of those students are registered for this course." : "Couldn't send the message. Try again." };
   }
+  const messageId = data;
+  after(() => emailMessage(d.courseId, messageId).catch((e) => console.error("message email failed", e)));
   revalidatePath(`/learn/${d.courseId}/manage/messages`);
   redirect(`/learn/${d.courseId}/manage/messages/${data}?sent=1`);
 }

@@ -14,8 +14,10 @@ const button = "rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary
 export function AnnouncementForm({
   courseId,
   announcement,
+  canEmail = false,
 }: {
   courseId: string;
+  canEmail?: boolean;
   announcement?: { id: string; title: string; body: string; isPinned: boolean };
 }) {
   const [state, action, pending] = useActionState(announcement ? updateAnnouncement : postAnnouncement, initial);
@@ -45,6 +47,12 @@ export function AnnouncementForm({
           <input type="checkbox" name="isPinned" defaultChecked={announcement?.isPinned ?? false} className="h-4 w-4" />
           <span>Pin to the top of the course page</span>
         </label>
+        {canEmail && !announcement ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="emailStudents" defaultChecked className="h-4 w-4" />
+            <span>Also email it to registered students</span>
+          </label>
+        ) : null}
       </div>
       <div className="flex items-center gap-3">
         <button type="submit" disabled={pending} className={button}>

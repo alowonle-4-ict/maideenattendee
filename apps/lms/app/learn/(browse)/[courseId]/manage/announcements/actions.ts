@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { emailAnnouncement, emailConfigured } from "@/lib/email";
 import { hasContent, sanitizeLessonHtml } from "@/lib/rich-text";
 import { createClient } from "@/lib/supabase/server";
 
@@ -50,13 +52,28 @@ export async function postAnnouncement(_prev: FormState, formData: FormData): Pr
   if (body === null) return { ok: false, message: "The message is too long." };
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .schema("lms")
     .from("announcements")
-    .insert({ course_id: d.courseId, title: d.title, body, is_pinned: d.isPinned });
-  if (error) return { ok: false, message: "You don't have permission to post in this course." };
+    .insert({ course_id: d.courseId, title: d.title, body, is_pinned: d.isPinned })
+    .select("id")
+    .single();
+  if (error || !data) return { ok: false, message: "You don't have permission to post in this course." };
+  const email = formData.get("emailStudents") === "on" && emailConfigured();
+  if (email) {
+    // Sent after the response, so a big class doesn't hold up the form.
+    after(() =>
+      emailAnnouncement(d.courseId, data.id as string)
+        .then(() => revalidatePath(`/learn/${d.courseId}/manage/announcements`))
+        .catch((e) => console.error("announcement email failed", e)),
+    );
+  }
   refresh(d.courseId);
-  return { ok: true, message: "Posted. Students can see it on the course page.", saved: Date.now() };
+  return {
+    ok: true,
+    message: email ? "Posted. Students can see it on the course page, and it's being emailed to them." : "Posted. Students can see it on the course page.",
+    saved: Date.now(),
+  };
 }
 
 export async function updateAnnouncement(_prev: FormState, formData: FormData): Promise<FormState> {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { loadCourse } from "@/lib/courses";
+import { emailConfigured } from "@/lib/email";
 import { loadRoster } from "@/lib/roster";
 
 import { ComposeForm, type Student } from "../compose-form";
@@ -40,7 +41,7 @@ export default async function NewMessagePage({
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No students are registered for {course.code} yet.</p>
       ) : (
         <section className="rounded-xl border bg-card p-5">
-          <ComposeForm courseId={course.id} students={students} preselected={preselected} />
+          <ComposeForm courseId={course.id} students={students} preselected={preselected} emailed={emailConfigured()} />
         </section>
       )}
     </main>
