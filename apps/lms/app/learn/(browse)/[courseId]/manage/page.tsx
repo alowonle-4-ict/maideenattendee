@@ -121,6 +121,9 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
                             </button>
                           </form>
                         ))}
+                        <Link href={`/learn/${course.id}/manage/lessons/${lesson.id}`} className={smallButton}>
+                          Edit
+                        </Link>
                         <form action={setLessonPublished}>
                           <input type="hidden" name="courseId" value={course.id} />
                           <input type="hidden" name="lessonId" value={lesson.id} />

@@ -45,3 +45,6 @@ supabase/.temp
 
 # turborepo
 .turbo
+
+# self-hosted TinyMCE, copied at build time
+apps/lms/public/tinymce

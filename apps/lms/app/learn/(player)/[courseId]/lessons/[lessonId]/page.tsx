@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { Curriculum } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
+import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
 
 import { MarkComplete } from "./mark-complete";
 import { VideoPlayer } from "./video-player";
@@ -84,7 +85,14 @@ export default async function LessonPage({ params }: Params) {
               ) : null}
             </div>
 
-            {lesson.body ? <article className="whitespace-pre-wrap leading-relaxed">{lesson.body}</article> : null}
+            {lesson.body ? (
+              isHtml(lesson.body) ? (
+                // Cleaned again on render, so even rows written before the editor existed are safe.
+                <article className="lesson-content" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(lesson.body) }} />
+              ) : (
+                <article className="whitespace-pre-wrap leading-relaxed">{lesson.body}</article>
+              )
+            ) : null}
 
             {lesson.kind !== "video" ? (
               <MarkComplete lessonId={lesson.id} initiallyCompleted={Boolean(mine?.completed_at)} />
