@@ -330,6 +330,14 @@ check("students can't write file records directly", !!r.error);
 r = { rows: (await db.query("select public from storage.buckets where id = 'lms-assignment-files'")).rows };
 check("the assignment files bucket is private", r.rows[0]?.public === false, JSON.stringify(r.rows));
 
+console.log("\ngradebook settings");
+r = await as("lecturerA", "update lms.course_settings set quiz_weight = 40, assignment_weight = 60, grades_visible = false where course_id = $1 returning quiz_weight", [id.courseA]);
+check("lecturer sets grade weights and hides grades", Number(r.rows[0]?.quiz_weight) === 40, r.error);
+r = await as("lecturerA", "update lms.course_settings set quiz_weight = 70, assignment_weight = 60 where course_id = $1", [id.courseA]);
+check("weights must add up to 100", !!r.error);
+r = await as("studentA", "update lms.course_settings set grades_visible = true where course_id = $1 returning course_id", [id.courseA]);
+check("a student can't change grade settings", !!r.error || r.rows.length === 0);
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
