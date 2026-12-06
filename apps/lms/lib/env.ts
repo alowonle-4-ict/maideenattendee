@@ -6,6 +6,8 @@ export const env = {
   supabaseAnonKey: anonKey,
   serviceRole: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
   lmsUrl: process.env.LMS_URL ?? "http://localhost:3001",
+  // MaideenAttendee, where accounts and passwords are managed.
+  attendeeUrl: process.env.ATTENDEE_URL ?? "https://maideenattendee.vercel.app",
 };
 
 export function isSupabaseConfigured() {
