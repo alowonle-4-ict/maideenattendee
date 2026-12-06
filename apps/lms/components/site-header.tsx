@@ -48,6 +48,11 @@ export async function SiteHeader() {
             My learning
           </Link>
           {user ? (
+            <Link href="/learn/calendar" className="font-medium hover:text-primary">
+              Calendar
+            </Link>
+          ) : null}
+          {user ? (
             <div className="flex items-center gap-3">
               <span
                 title={name}
