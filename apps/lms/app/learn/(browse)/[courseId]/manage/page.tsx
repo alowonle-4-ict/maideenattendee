@@ -45,6 +45,9 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
           <Link href={`/learn/${course.id}/manage/students`} className="hover:underline">
             Students →
           </Link>
+          <Link href={`/learn/${course.id}/manage/progress`} className="hover:underline">
+            Progress report →
+          </Link>
           <Link href={`/learn/${course.id}/manage/assessments`} className="hover:underline">
             Quizzes →
           </Link>
