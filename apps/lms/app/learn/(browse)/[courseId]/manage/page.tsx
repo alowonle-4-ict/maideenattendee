@@ -60,6 +60,9 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
           <Link href={`/learn/${course.id}/manage/live`} className="hover:underline">
             Live classes →
           </Link>
+          <Link href={`/learn/${course.id}/forum`} className="hover:underline">
+            Discussions →
+          </Link>
           <Link href={`/learn/${course.id}/manage/questions`} className="hover:underline">
             Student questions{unanswered ? ` (${unanswered} unanswered)` : ""} →
           </Link>

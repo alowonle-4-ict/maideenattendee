@@ -1,6 +1,7 @@
 import { CheckCircle2, CircleHelp, MessageCircle, Trash2 } from "lucide-react";
 
 import { ConfirmButton } from "@/components/confirm-button";
+import { PostAuthor as Author } from "@/components/post-author";
 import type { loadCourse } from "@/lib/courses";
 
 import { deleteQuestion, deleteReply, setAnswered } from "./qa-actions";
@@ -21,44 +22,6 @@ type Question = {
   created_at: string;
   discussion_replies: Reply[];
 };
-
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-function ago(iso: string) {
-  const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
-  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["year", 31_536_000],
-    ["month", 2_592_000],
-    ["week", 604_800],
-    ["day", 86_400],
-    ["hour", 3_600],
-    ["minute", 60],
-  ];
-  for (const [unit, size] of steps) {
-    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
-  }
-  return "just now";
-}
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
-}
-
-function Author({ name, staff, at }: { name: string; staff: boolean; at: string }) {
-  return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-          staff ? "bg-primary text-primary-foreground" : "bg-foreground text-background"
-        }`}
-      >
-        {initials(name)}
-      </span>
-      <span className="font-semibold text-foreground">{name}</span>
-      {staff ? <span className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">Lecturer</span> : null}
-      <span>· {ago(at)}</span>
-    </div>
-  );
-}
 
 export async function countLessonQuestions(supabase: Supabase, lessonId: string) {
   const { count } = await supabase

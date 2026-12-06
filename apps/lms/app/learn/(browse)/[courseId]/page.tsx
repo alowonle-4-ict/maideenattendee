@@ -1,4 +1,4 @@
-import { Award, Clock, FileText, FileUp, ListChecks, PlayCircle, Video } from "lucide-react";
+import { Award, Clock, FileText, FileUp, ListChecks, MessagesSquare, PlayCircle, Video } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -48,7 +48,7 @@ export default async function CoursePage({ params, searchParams }: Params) {
       .order("starts_at"),
   ]);
   // RLS returns only published assignments to students; their own submissions only.
-  const [{ data: assignmentRows }, { data: mySubmissions }, { data: announcementRows, count: announcementCount }] = await Promise.all([
+  const [{ data: assignmentRows }, { data: mySubmissions }, { data: announcementRows, count: announcementCount }, { count: threadCount }] = await Promise.all([
     supabase.schema("lms").from("assignments").select("id, title, due_at, is_published").eq("course_id", courseId).order("due_at", { ascending: true, nullsFirst: false }),
     supabase.schema("lms").from("assignment_submissions").select("assignment_id, status, score").eq("course_id", courseId).eq("student_id", user.id),
     // Pinned first, then the newest; the full list is on the announcements page.
@@ -60,6 +60,7 @@ export default async function CoursePage({ params, searchParams }: Params) {
       .order("is_pinned", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(3),
+    supabase.schema("lms").from("forum_threads").select("id", { count: "exact", head: true }).eq("course_id", courseId),
   ]);
   const announcements = (announcementRows ?? []) as Announcement[];
   const now = Date.now();
@@ -283,6 +284,24 @@ export default async function CoursePage({ params, searchParams }: Params) {
                 />
               )}
             </section>
+          ) : null}
+
+          {published || canManage ? (
+            <Link
+              href={`/learn/${course.id}/forum`}
+              className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3 hover:bg-muted/60"
+            >
+              <MessagesSquare className="h-5 w-5 text-primary" aria-hidden />
+              <span className="flex-1">
+                <span className="block font-semibold">Course discussions</span>
+                <span className="block text-xs text-muted-foreground">
+                  {threadCount
+                    ? `${threadCount} discussion${threadCount === 1 ? "" : "s"}. Ask the class, share resources, plan study groups.`
+                    : "Ask the class, share resources, plan study groups."}
+                </span>
+              </span>
+              <span className="text-sm font-semibold text-primary">Open →</span>
+            </Link>
           ) : null}
 
           {liveClasses.length > 0 && (published || canManage) ? (
