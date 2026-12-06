@@ -46,7 +46,10 @@ export default async function InboxPage() {
         <div className="container py-10">
           <h1 className="font-display text-3xl font-bold sm:text-4xl">Inbox</h1>
           <p className="mt-2 text-slate-300">
-            Private messages from your lecturers.{unread ? ` ${unread} unread.` : ""}
+            Private messages from your lecturers.{unread ? ` ${unread} unread.` : ""}{" "}
+            <Link href="/learn/email-settings" className="text-primary hover:underline">
+              Email settings
+            </Link>
           </p>
         </div>
       </section>

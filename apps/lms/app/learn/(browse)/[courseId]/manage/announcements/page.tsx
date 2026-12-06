@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
 import { ConfirmButton } from "@/components/confirm-button";
 import { loadCourse } from "@/lib/courses";
+import { emailConfigured } from "@/lib/email";
 
 import { deleteAnnouncement, setPinned } from "./actions";
 import { AnnouncementForm } from "./forms";
@@ -23,11 +24,11 @@ export default async function ManageAnnouncementsPage({ params }: Params) {
   const { data } = await supabase
     .schema("lms")
     .from("announcements")
-    .select(ANNOUNCEMENT_COLUMNS)
+    .select(`${ANNOUNCEMENT_COLUMNS}, emailed_count`)
     .eq("course_id", courseId)
     .order("is_pinned", { ascending: false })
     .order("created_at", { ascending: false });
-  const announcements = (data ?? []) as Announcement[];
+  const announcements = (data ?? []) as unknown as (Announcement & { emailed_count: number | null })[];
   const now = Date.now();
 
   return (
@@ -44,7 +45,7 @@ export default async function ManageAnnouncementsPage({ params }: Params) {
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">New announcement</h2>
-        <AnnouncementForm courseId={course.id} />
+        <AnnouncementForm courseId={course.id} canEmail={emailConfigured()} />
       </section>
 
       <section className="space-y-3">
@@ -54,7 +55,7 @@ export default async function ManageAnnouncementsPage({ params }: Params) {
         ) : (
           announcements.map((a) => (
             <AnnouncementCard key={a.id} announcement={a} now={now}>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Link href={`/learn/${course.id}/manage/announcements/${a.id}`} className={smallButton}>
                   Edit
                 </Link>
@@ -73,6 +74,11 @@ export default async function ManageAnnouncementsPage({ params }: Params) {
                     Delete
                   </ConfirmButton>
                 </form>
+                {a.emailed_count !== null ? (
+                  <span className="text-xs text-muted-foreground">
+                    Emailed to {a.emailed_count} student{a.emailed_count === 1 ? "" : "s"}
+                  </span>
+                ) : null}
               </div>
             </AnnouncementCard>
           ))

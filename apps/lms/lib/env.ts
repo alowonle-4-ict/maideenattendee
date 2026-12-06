@@ -5,7 +5,12 @@ export const env = {
   supabaseUrl: url,
   supabaseAnonKey: anonKey,
   serviceRole: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
-  lmsUrl: process.env.LMS_URL ?? "http://localhost:3001",
+  lmsUrl:
+    process.env.LMS_URL ??
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3001"),
+  // Email notifications through Resend. Optional: without a key no emails are sent.
+  resendKey: process.env.RESEND_API_KEY ?? "",
+  emailFrom: process.env.EMAIL_FROM ?? "Maideen LMS <onboarding@resend.dev>",
   // MaideenAttendee, where accounts and passwords are managed.
   attendeeUrl: process.env.ATTENDEE_URL ?? "https://maideenattendee.vercel.app",
 };
