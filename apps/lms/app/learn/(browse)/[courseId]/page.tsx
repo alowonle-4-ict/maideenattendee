@@ -4,13 +4,17 @@ import Link from "next/link";
 
 import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
 import { CourseThumbnail } from "@/components/course-card";
+import { StarRating } from "@/components/star-rating";
 import { DueSoonPanel } from "@/components/due-soon-panel";
 import { Curriculum, formatTotal } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
 import { loadDueSoon } from "@/lib/due-soon";
 import { certificateStatus } from "@/lib/certificates";
 import { liveState, type LiveProvider } from "@/lib/live-utils";
+import { ratingsLabel, summarizeRating, type RatingRow } from "@/lib/reviews";
 import { youtubeThumbnail } from "@/lib/youtube";
+
+import { ReviewCard, type MyReview } from "./review-card";
 
 type Params = { params: Promise<{ courseId: string }>; searchParams: Promise<{ notice?: string; certificate_error?: string }> };
 
@@ -63,6 +67,14 @@ export default async function CoursePage({ params, searchParams }: Params) {
     supabase.schema("lms").from("forum_threads").select("id", { count: "exact", head: true }).eq("course_id", courseId),
   ]);
   const announcements = (announcementRows ?? []) as Announcement[];
+  // Ratings: everyone sees the average; enrolled students rate it themselves (anonymously).
+  const [{ data: ratingRows }, { data: myReviewRow }, { data: enrolment }] = await Promise.all([
+    supabase.schema("lms").rpc("course_rating", { p_course_id: course.id }),
+    supabase.schema("lms").from("course_reviews").select("id, rating, body, response, responded_at").eq("course_id", course.id).eq("student_id", user.id).maybeSingle(),
+    supabase.from("course_registrations").select("course_id").eq("course_id", course.id).eq("student_id", user.id).eq("status", "registered").maybeSingle(),
+  ]);
+  const rating = summarizeRating((ratingRows as RatingRow[] | null)?.[0]);
+  const canReview = !canManage && Boolean(enrolment);
   const now = Date.now();
   const due = !canManage && published ? await loadDueSoon(supabase, user.id, [{ id: course.id, code: course.code }], now) : [];
   const mySubmission = new Map((mySubmissions ?? []).map((s) => [s.assignment_id as string, s]));
@@ -118,6 +130,19 @@ export default async function CoursePage({ params, searchParams }: Params) {
             {lecturers.length ? (
               <p className="text-sm text-slate-300">
                 Taught by <span className="font-medium text-sky-300">{lecturers.join(", ")}</span>
+              </p>
+            ) : null}
+            {rating ? (
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-bold text-amber-300">{rating.average.toFixed(1)}</span>
+                <StarRating value={rating.average} />
+                {canManage ? (
+                  <Link href={`/learn/${course.id}/manage/reviews`} className="text-sky-300 underline-offset-2 hover:underline">
+                    ({ratingsLabel(rating.total)})
+                  </Link>
+                ) : (
+                  <span className="text-slate-300">({ratingsLabel(rating.total)})</span>
+                )}
               </p>
             ) : null}
             <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-300">
@@ -435,6 +460,8 @@ export default async function CoursePage({ params, searchParams }: Params) {
               </ul>
             </section>
           ) : null}
+
+          {canReview && published ? <ReviewCard courseId={course.id} review={(myReviewRow as MyReview | null) ?? null} /> : null}
         </div>
       </main>
     </>
