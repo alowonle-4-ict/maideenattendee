@@ -1,4 +1,4 @@
-import { Award, Clock, FileText, ListChecks, PlayCircle, Video } from "lucide-react";
+import { Award, Clock, FileText, FileUp, ListChecks, PlayCircle, Video } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -44,6 +44,12 @@ export default async function CoursePage({ params, searchParams }: Params) {
       .eq("course_id", courseId)
       .order("starts_at"),
   ]);
+  // RLS returns only published assignments to students; their own submissions only.
+  const [{ data: assignmentRows }, { data: mySubmissions }] = await Promise.all([
+    supabase.schema("lms").from("assignments").select("id, title, due_at, is_published").eq("course_id", courseId).order("due_at", { ascending: true, nullsFirst: false }),
+    supabase.schema("lms").from("assignment_submissions").select("assignment_id, status, score").eq("course_id", courseId).eq("student_id", user.id),
+  ]);
+  const mySubmission = new Map((mySubmissions ?? []).map((s) => [s.assignment_id as string, s]));
   // Certificate progress, for students on courses that award one.
   const certificate =
     settings?.certificate_enabled && !canManage ? await certificateStatus(supabase, courseId, user.id) : null;
@@ -297,6 +303,40 @@ export default async function CoursePage({ params, searchParams }: Params) {
                   </ul>
                 </details>
               ) : null}
+            </section>
+          ) : null}
+
+          {(assignmentRows ?? []).length > 0 && (published || canManage) ? (
+            <section className="space-y-3">
+              <h2 className="font-display text-2xl font-bold">Assignments</h2>
+              <ul className="divide-y overflow-hidden rounded-lg border">
+                {(assignmentRows ?? []).map((a) => {
+                  const mine = mySubmission.get(a.id as string);
+                  const due = a.due_at ? new Date(a.due_at as string) : null;
+                  return (
+                    <li key={a.id as string}>
+                      <Link href={`/learn/${course.id}/assignments/${a.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm hover:bg-muted/60">
+                        <FileUp className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        <span className="flex-1">{a.title as string}</span>
+                        {due ? (
+                          <span className="text-xs text-muted-foreground">
+                            Due {due.toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })}
+                          </span>
+                        ) : null}
+                        {!a.is_published ? (
+                          <span className="text-xs text-warning">Draft</span>
+                        ) : mine?.status === "graded" ? (
+                          <span className="text-xs font-semibold text-success">Marked: {Number(mine.score)}</span>
+                        ) : mine ? (
+                          <span className="text-xs text-success">Submitted</span>
+                        ) : !canManage ? (
+                          <span className="text-xs font-medium text-primary">To do</span>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
             </section>
           ) : null}
 
