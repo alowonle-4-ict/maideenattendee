@@ -306,6 +306,12 @@ export default async function CoursePage({ params, searchParams }: Params) {
             </section>
           ) : null}
 
+          {!canManage && published && ((assignmentRows ?? []).length > 0 || (quizzes ?? []).length > 0) ? (
+            <Link href={`/learn/${course.id}/grades`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+              View my grades →
+            </Link>
+          ) : null}
+
           {(assignmentRows ?? []).length > 0 && (published || canManage) ? (
             <section className="space-y-3">
               <h2 className="font-display text-2xl font-bold">Assignments</h2>
