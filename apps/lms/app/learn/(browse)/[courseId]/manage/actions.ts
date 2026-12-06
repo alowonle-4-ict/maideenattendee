@@ -51,11 +51,13 @@ export async function saveCourseSettings(_prev: FormState, formData: FormData): 
       courseId: uuid,
       summary: z.string().trim().max(1000),
       isPublished: z.boolean(),
+      certificateEnabled: z.boolean(),
     })
     .safeParse({
       courseId: formData.get("courseId"),
       summary: formData.get("summary") ?? "",
       isPublished: formData.get("isPublished") === "on",
+      certificateEnabled: formData.get("certificateEnabled") === "on",
     });
   if (!parsed.success) return { ok: false, message: "Check the course details." };
 
@@ -68,6 +70,7 @@ export async function saveCourseSettings(_prev: FormState, formData: FormData): 
       institution_id: course.institution_id,
       summary: parsed.data.summary || null,
       is_published: parsed.data.isPublished,
+      certificate_enabled: parsed.data.certificateEnabled,
     },
     { onConflict: "course_id" }
   );

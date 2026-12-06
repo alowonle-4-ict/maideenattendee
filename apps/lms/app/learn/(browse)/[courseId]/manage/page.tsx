@@ -51,6 +51,7 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
           courseId={course.id}
           summary={settings?.summary ?? ""}
           isPublished={settings?.is_published ?? false}
+          certificateEnabled={settings?.certificate_enabled ?? false}
         />
       </section>
 

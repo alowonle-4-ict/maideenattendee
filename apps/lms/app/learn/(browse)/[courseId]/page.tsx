@@ -1,14 +1,15 @@
-import { Clock, FileText, ListChecks, PlayCircle, Video } from "lucide-react";
+import { Award, Clock, FileText, ListChecks, PlayCircle, Video } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
 import { CourseThumbnail } from "@/components/course-card";
 import { Curriculum, formatTotal } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
+import { certificateStatus } from "@/lib/certificates";
 import { liveState, type LiveProvider } from "@/lib/live-utils";
 import { youtubeThumbnail } from "@/lib/youtube";
 
-type Params = { params: Promise<{ courseId: string }>; searchParams: Promise<{ notice?: string }> };
+type Params = { params: Promise<{ courseId: string }>; searchParams: Promise<{ notice?: string; certificate_error?: string }> };
 
 const liveWhen = new Intl.DateTimeFormat("en-NG", {
   weekday: "short",
@@ -27,8 +28,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function CoursePage({ params, searchParams }: Params) {
   const { courseId } = await params;
-  const { notice } = await searchParams;
-  const { supabase, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
+  const { notice, certificate_error: certificateError } = await searchParams;
+  const { supabase, user, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
   const published = settings?.is_published ?? false;
 
   const [{ data: quizzes }, { data: lecturerRows }, { data: cover }, { data: liveRows }] = await Promise.all([
@@ -43,6 +44,9 @@ export default async function CoursePage({ params, searchParams }: Params) {
       .eq("course_id", courseId)
       .order("starts_at"),
   ]);
+  // Certificate progress, for students on courses that award one.
+  const certificate =
+    settings?.certificate_enabled && !canManage ? await certificateStatus(supabase, courseId, user.id) : null;
   const liveClasses = (liveRows ?? []).map((l) => ({
     id: l.id as string,
     title: l.title as string,
@@ -148,6 +152,42 @@ export default async function CoursePage({ params, searchParams }: Params) {
                     {completedIds.size} of {ordered.length} lessons complete
                   </p>
                 </div>
+              ) : null}
+              {certificate ? (
+                <div className="space-y-2 rounded-lg border border-dashed p-3">
+                  <p className="flex items-center gap-1.5 text-sm font-bold">
+                    <Award className="h-4 w-4 text-warning" aria-hidden /> Certificate of completion
+                  </p>
+                  {certificate.certificate && !certificate.certificate.revoked_at ? (
+                    <a
+                      href={`/learn/${course.id}/certificate`}
+                      className="block rounded-md bg-success px-3 py-2 text-center text-sm font-bold text-success-foreground hover:opacity-90"
+                    >
+                      Download certificate
+                    </a>
+                  ) : certificate.certificate?.revoked_at ? (
+                    <p className="text-xs text-destructive">Your certificate for this course was revoked.</p>
+                  ) : certificate.progress.eligible ? (
+                    <a
+                      href={`/learn/${course.id}/certificate`}
+                      className="block rounded-md bg-success px-3 py-2 text-center text-sm font-bold text-success-foreground hover:opacity-90"
+                    >
+                      Get your certificate
+                    </a>
+                  ) : (
+                    <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                      {certificate.progress.missing.map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {certificateError ? <p className="text-xs text-destructive">{certificateError}</p> : null}
+                </div>
+              ) : null}
+              {canManage && settings?.certificate_enabled ? (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Award className="h-3.5 w-3.5" aria-hidden /> Awards a certificate on completion
+                </p>
               ) : null}
               {canManage ? (
                 <Link

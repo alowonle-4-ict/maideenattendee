@@ -32,10 +32,12 @@ export function CourseSettingsForm({
   courseId,
   summary,
   isPublished,
+  certificateEnabled,
 }: {
   courseId: string;
   summary: string;
   isPublished: boolean;
+  certificateEnabled: boolean;
 }) {
   const [state, action, pending] = useActionState(saveCourseSettings, initial);
   return (
@@ -48,6 +50,10 @@ export function CourseSettingsForm({
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="isPublished" defaultChecked={isPublished} className="h-4 w-4" />
         <span>Published: registered students can see this course and its published lessons</span>
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="certificateEnabled" defaultChecked={certificateEnabled} className="h-4 w-4" />
+        <span>Award a certificate when a student completes every lesson and passes every quiz</span>
       </label>
       <div className="flex items-center gap-3">
         <button type="submit" disabled={pending} className={button}>
