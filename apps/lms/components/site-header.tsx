@@ -30,7 +30,7 @@ export async function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 shadow-sm backdrop-blur">
       <div className="container flex h-16 items-center gap-6">
-        <Link href="/learn" className="flex items-center gap-2 font-display text-lg font-bold">
+        <Link href="/" className="flex items-center gap-2 font-display text-lg font-bold">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm text-primary-foreground">
             M
           </span>

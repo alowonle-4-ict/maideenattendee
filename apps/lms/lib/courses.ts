@@ -1,6 +1,6 @@
 import "server-only";
 
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
@@ -62,7 +62,8 @@ export const loadCourse = cache(async function loadCourse(courseId: string) {
     lms.rpc("can_manage_course", { p_course_id: courseId }),
     lms.rpc("can_view_course", { p_course_id: courseId }),
   ]);
-  if (!course || !canView) notFound();
+  // Not enrolled (or not staff): show the course's public page, which explains how to get access.
+  if (!course || !canView) redirect(`/courses/${courseId}`);
 
   const [{ data: settings }, { data: sections }, { data: lessons }, { data: progress }] = await Promise.all([
     lms.from("course_settings").select("course_id, is_published, summary, certificate_enabled").eq("course_id", courseId).maybeSingle(),

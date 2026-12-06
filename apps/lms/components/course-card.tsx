@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import type { CatalogueCourse } from "@/lib/catalogue";
 import type { CourseCardData } from "@/lib/course-cards";
 
 /** Gradient backdrops for courses without a cover image, picked by course code. */
@@ -67,6 +68,48 @@ export function CourseCard({ course, mode }: { course: CourseCardData; mode: "le
             {course.lessonCount} lesson{course.lessonCount === 1 ? "" : "s"} · Manage
           </p>
         )}
+      </div>
+    </Link>
+  );
+}
+
+function totalLength(seconds: number) {
+  if (seconds <= 0) return null;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds % 3600) / 60);
+  return h ? `${h}h ${m}m total` : `${m}min total`;
+}
+
+/** Catalogue card (homepage): thumbnail, title, institution and lecturer, course length. */
+export function CatalogueCard({
+  course,
+  badge,
+}: {
+  course: CatalogueCourse;
+  badge?: "Enrolled" | "Teaching" | null;
+}) {
+  const length = totalLength(course.totalSeconds);
+  return (
+    <Link href={`/courses/${course.id}`} className="group block">
+      <div className="relative">
+        <CourseThumbnail code={course.code} url={course.thumbnailUrl} className="rounded-lg border transition group-hover:opacity-90" />
+        {badge ? (
+          <span className="absolute left-2 top-2 rounded bg-success px-2 py-0.5 text-xs font-bold text-white shadow">{badge}</span>
+        ) : null}
+      </div>
+      <div className="space-y-1 pt-3">
+        <h3 className="line-clamp-2 font-bold leading-snug group-hover:text-primary">{course.title}</h3>
+        <p className="truncate text-xs text-muted-foreground">
+          {course.lecturers.length ? course.lecturers.join(", ") : course.institutionName}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {[course.code, `${course.lessonCount} lesson${course.lessonCount === 1 ? "" : "s"}`, length].filter(Boolean).join(" · ")}
+        </p>
+        {course.level ? (
+          <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">
+            {/^\d+$/.test(course.level) ? `${course.level} level` : course.level}
+          </span>
+        ) : null}
       </div>
     </Link>
   );
