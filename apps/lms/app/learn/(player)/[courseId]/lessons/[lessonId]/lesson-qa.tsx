@@ -55,7 +55,7 @@ export async function LessonQa({
     .schema("lms")
     .from("discussion_questions")
     .select(
-      "id, author_id, author_name, author_is_staff, title, body, is_answered, best_reply_id, reply_count, created_at, discussion_replies(id, author_id, author_name, author_is_staff, body, created_at, vote_count)"
+      "id, author_id, author_name, author_is_staff, title, body, is_answered, best_reply_id, reply_count, created_at, discussion_replies!discussion_replies_question_id_fkey(id, author_id, author_name, author_is_staff, body, created_at, vote_count)"
     )
     .eq("lesson_id", lessonId)
     .order("last_activity_at", { ascending: false })
