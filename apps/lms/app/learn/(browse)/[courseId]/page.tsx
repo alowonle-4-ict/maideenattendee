@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
 import { CourseThumbnail } from "@/components/course-card";
+import { SearchBox } from "@/components/search-box";
 import { StarRating } from "@/components/star-rating";
 import { DueSoonPanel } from "@/components/due-soon-panel";
 import { Curriculum, formatTotal } from "@/components/curriculum";
@@ -162,6 +163,7 @@ export default async function CoursePage({ params, searchParams }: Params) {
                 </span>
               ) : null}
             </p>
+            {published || canManage ? <SearchBox courseId={course.id} dark /> : null}
             {canManage && !published ? (
               <p className="inline-block rounded bg-amber-400/15 px-3 py-1 text-sm font-medium text-amber-300">
                 Draft: students can&apos;t see this course yet
