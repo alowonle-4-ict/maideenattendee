@@ -65,6 +65,7 @@ export default async function LessonPage({ params }: Params) {
             <VideoPlayer
               lessonId={lesson.id}
               videoId={lesson.youtube_video_id}
+              title={lesson.title}
               startAt={mine?.completed_at ? 0 : mine?.last_position_seconds ?? 0}
               initialWatched={mine?.watched_seconds ?? 0}
               initiallyCompleted={Boolean(mine?.completed_at)}
