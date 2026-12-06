@@ -3,10 +3,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { CourseCard } from "@/components/course-card";
+import { DueSoonPanel } from "@/components/due-soon-panel";
 import { LmsNotEnabled } from "@/components/lms-not-enabled";
 import { getLmsAccess } from "@/lib/access";
 import { loadCourseCards } from "@/lib/course-cards";
 import { courseCreatorMode } from "@/lib/course-create";
+import { loadDueSoon } from "@/lib/due-soon";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "My learning" };
@@ -29,6 +31,7 @@ export default async function LearnPage() {
     loadCourseCards(supabase, user.id),
     courseCreatorMode(supabase, user.id),
   ]);
+  const due = await loadDueSoon(supabase, user.id, learning);
 
   return (
     <>
@@ -54,6 +57,7 @@ export default async function LearnPage() {
       </section>
 
       <main className="container space-y-12 py-10">
+        <DueSoonPanel items={due} showCourse />
         {teaching.length > 0 ? (
           <CourseGrid heading="Teaching" mode="teaching" courses={teaching} />
         ) : null}

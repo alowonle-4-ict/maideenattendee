@@ -4,8 +4,10 @@ import Link from "next/link";
 
 import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
 import { CourseThumbnail } from "@/components/course-card";
+import { DueSoonPanel } from "@/components/due-soon-panel";
 import { Curriculum, formatTotal } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
+import { loadDueSoon } from "@/lib/due-soon";
 import { certificateStatus } from "@/lib/certificates";
 import { liveState, type LiveProvider } from "@/lib/live-utils";
 import { youtubeThumbnail } from "@/lib/youtube";
@@ -61,6 +63,7 @@ export default async function CoursePage({ params, searchParams }: Params) {
   ]);
   const announcements = (announcementRows ?? []) as Announcement[];
   const now = Date.now();
+  const due = !canManage && published ? await loadDueSoon(supabase, user.id, [{ id: course.id, code: course.code }], now) : [];
   const mySubmission = new Map((mySubmissions ?? []).map((s) => [s.assignment_id as string, s]));
   // Certificate progress, for students on courses that award one.
   const certificate =
@@ -228,6 +231,8 @@ export default async function CoursePage({ params, searchParams }: Params) {
         </aside>
 
         <div className="space-y-10 lg:pt-8">
+          <DueSoonPanel items={due} showCourse={false} />
+
           {(announcements.length > 0 || canManage) && (published || canManage) ? (
             <section className="space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
