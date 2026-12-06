@@ -3,7 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 
-import { announcementEmail, chunk, isEmail, messageEmail, type Email, type EmailKind } from "./email-templates.ts";
+import { announcementEmail, chunk, isEmail, messageEmail, reminderEmail, type Email, type EmailKind, type ReminderItem } from "./email-templates.ts";
 
 // Sends LMS notification emails through Resend. Callers have already checked
 // the signed-in user manages the course (the announcement or message was
@@ -26,7 +26,9 @@ async function recipients(ids: string[], kind: EmailKind): Promise<Recipient[]> 
     admin.schema("lms").rpc("email_settings_for", { p_user_ids: ids }),
   ]);
   if (error) throw new Error(`email settings: ${error.message}`);
-  const byId = new Map(((settings ?? []) as { user_id: string; announcements: boolean; messages: boolean; unsubscribe_token: string }[]).map((s) => [s.user_id, s]));
+  const byId = new Map(
+    ((settings ?? []) as { user_id: string; announcements: boolean; messages: boolean; reminders: boolean; unsubscribe_token: string }[]).map((s) => [s.user_id, s]),
+  );
   const out: Recipient[] = [];
   for (const p of profiles ?? []) {
     const s = byId.get(p.id as string);
@@ -36,9 +38,9 @@ async function recipients(ids: string[], kind: EmailKind): Promise<Recipient[]> 
   return out;
 }
 
-/** Sends in batches of 100; returns how many Resend accepted. */
-async function send(emails: Email[]): Promise<number> {
-  let sent = 0;
+/** Sends in batches of 100; returns the emails Resend accepted. */
+async function send<T extends Email>(emails: T[]): Promise<T[]> {
+  const sent: T[] = [];
   for (const batch of chunk(emails)) {
     const res = await fetch("https://api.resend.com/emails/batch", {
       method: "POST",
@@ -54,7 +56,7 @@ async function send(emails: Email[]): Promise<number> {
         })),
       ),
     });
-    if (res.ok) sent += batch.length;
+    if (res.ok) sent.push(...batch);
     else console.error("Resend batch failed", res.status, (await res.text()).slice(0, 500));
   }
   return sent;
@@ -76,7 +78,7 @@ export async function emailAnnouncement(courseId: string, announcementId: string
   ]);
   if (!a) return 0;
   const list = await recipients((regs ?? []).map((r) => r.student_id as string), "announcements");
-  const sent = await send(
+  const { length: sent } = await send(
     list.map((r) =>
       announcementEmail({
         to: r.email,
@@ -106,7 +108,7 @@ export async function emailMessage(courseId: string, messageId: string): Promise
   ]);
   if (!m) return 0;
   const list = await recipients((to ?? []).map((r) => r.student_id as string), "messages");
-  return send(
+  const sent = await send(
     list.map((r) =>
       messageEmail({
         to: r.email,
@@ -120,4 +122,45 @@ export async function emailMessage(courseId: string, messageId: string): Promise
       }),
     ),
   );
+  return sent.length;
+}
+
+type DueRow = { user_id: string; kind: ReminderItem["kind"]; item_id: string; course_id: string; course_code: string; assignment_id: string | null; title: string; due_at: string };
+
+function reminderPath(r: DueRow): string {
+  if (r.kind === "quiz") return `/learn/${r.course_id}/assessments/${r.item_id}`;
+  return `/learn/${r.course_id}/assignments/${r.assignment_id ?? r.item_id}`;
+}
+
+/**
+ * The daily reminder run: one digest per student of unfinished work due in
+ * the next 24 hours. Each item is logged once its email is accepted, so a
+ * second run the same day sends nothing new.
+ */
+export async function sendDueReminders(now = new Date()): Promise<{ students: number; items: number }> {
+  if (!emailConfigured()) return { students: 0, items: 0 };
+  const admin = createAdminClient();
+  const to = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const { data, error } = await admin.schema("lms").rpc("due_reminders", { p_from: now.toISOString(), p_to: to.toISOString() });
+  if (error) throw new Error(`due reminders: ${error.message}`);
+  const rows = (data ?? []) as DueRow[];
+  const byUser = new Map<string, DueRow[]>();
+  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  const list = await recipients([...byUser.keys()], "reminders");
+  const emails = list.map((r) => ({
+    ...reminderEmail({
+      to: r.email,
+      base: env.lmsUrl,
+      token: r.token,
+      items: (byUser.get(r.id) ?? []).map((d) => ({ kind: d.kind, courseCode: d.course_code, title: d.title, dueAt: d.due_at, path: reminderPath(d) })),
+    }),
+    userId: r.id,
+  }));
+  const sent = await send(emails);
+  const log = sent.flatMap((e) => (byUser.get(e.userId) ?? []).map((d) => ({ user_id: d.user_id, kind: d.kind, item_id: d.item_id })));
+  if (log.length) {
+    const { error: logError } = await admin.schema("lms").from("reminder_log").upsert(log, { onConflict: "user_id,kind,item_id", ignoreDuplicates: true });
+    if (logError) console.error("reminder log failed", logError.message);
+  }
+  return { students: sent.length, items: log.length };
 }

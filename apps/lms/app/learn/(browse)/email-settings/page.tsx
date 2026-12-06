@@ -13,6 +13,7 @@ async function save(formData: FormData) {
   const { error } = await supabase.schema("lms").rpc("set_email_preferences", {
     p_announcements: formData.get("announcements") === "on",
     p_messages: formData.get("messages") === "on",
+    p_reminders: formData.get("reminders") === "on",
   });
   redirect(`/learn/email-settings?${error ? "error=1" : "saved=1"}`);
 }
@@ -26,7 +27,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/learn/email-settings");
   const { data } = await supabase.schema("lms").rpc("my_email_preferences");
-  const prefs = ((data ?? []) as { announcements: boolean; messages: boolean }[])[0] ?? { announcements: true, messages: true };
+  const prefs = ((data ?? []) as { announcements: boolean; messages: boolean; reminders: boolean }[])[0] ?? { announcements: true, messages: true, reminders: true };
 
   return (
     <main className="container max-w-2xl space-y-6 py-10">
@@ -59,6 +60,15 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
           <span>
             <span className="block font-medium">Messages from lecturers</span>
             <span className="block text-sm text-muted-foreground">When a lecturer sends you a private message.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" name="reminders" defaultChecked={prefs.reminders} className="mt-1 h-4 w-4" />
+          <span>
+            <span className="block font-medium">Due-date reminders</span>
+            <span className="block text-sm text-muted-foreground">
+              A morning email listing assignments, quizzes and peer reviews due in the next 24 hours that you haven't done.
+            </span>
           </span>
         </label>
         <button type="submit" className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90">

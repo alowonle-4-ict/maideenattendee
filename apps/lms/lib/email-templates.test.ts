@@ -75,3 +75,25 @@ test("very long subjects are cut", () => {
   const e = messageEmail({ to: "a@b.co", base: "https://x.y", token: "t", course, messageId: "m", subject: "x".repeat(400), body: "b", senderName: "S" });
   assert.equal(e.subject.length, 250);
 });
+
+test("reminder digests list the soonest item first and link to each", async () => {
+  const { reminderEmail, dueLabel } = await import("./email-templates.ts");
+  const e = reminderEmail({
+    to: "s@uni.edu",
+    base: "https://lms.app",
+    token: "tok",
+    items: [
+      { kind: "quiz", courseCode: "CSC301", title: "Quiz <2>", dueAt: "2026-12-07T15:00:00Z", path: "/learn/c1/assessments/q1" },
+      { kind: "assignment", courseCode: "CSC305", title: "Essay", dueAt: "2026-12-07T09:00:00Z", path: "/learn/c2/assignments/a1" },
+    ],
+  });
+  assert.equal(e.subject, "Due soon: 2 items in the next 24 hours");
+  assert.ok(e.html.indexOf("Submit assignment Essay") < e.html.indexOf("Take quiz Quiz &lt;2&gt;"), "soonest first, escaped");
+  assert.ok(e.html.includes("https://lms.app/learn/c2/assignments/a1"));
+  assert.equal(e.unsubscribeUrl, "https://lms.app/unsubscribe/tok?kind=reminders");
+  assert.ok(e.text.includes(`due ${dueLabel("2026-12-07T09:00:00Z")}`));
+  assert.ok(dueLabel("2026-12-07T09:00:00Z").includes("10:00"), "shown in Lagos time (UTC+1)");
+  const one = reminderEmail({ to: "s@uni.edu", base: "https://lms.app", token: "t", items: [{ kind: "peer_review", courseCode: "CSC301", title: "Essay", dueAt: "2026-12-07T09:00:00Z", path: "/x" }] });
+  assert.equal(one.subject, "Due soon: [CSC301] Essay");
+  assert.ok(one.html.includes("Write your peer reviews for Essay"));
+});

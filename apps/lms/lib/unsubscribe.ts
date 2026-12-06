@@ -5,10 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // Unsubscribe links work without signing in: the token in the link is the
 // only proof, so it's long, random and checked by the database.
 
-export type UnsubscribeKind = "announcements" | "messages" | "all";
+export type UnsubscribeKind = "announcements" | "messages" | "reminders" | "all";
 
 export function readKind(value: unknown): UnsubscribeKind {
-  return value === "announcements" || value === "messages" ? value : "all";
+  return value === "announcements" || value === "messages" || value === "reminders" ? value : "all";
 }
 
 export function validToken(token: string): boolean {
