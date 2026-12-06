@@ -444,6 +444,38 @@ r = await as("lecturerA", "update lms.lesson_resources set file_name = 'Renamed.
 check("files can't be changed directly", !!r.error || r.rows.length === 0);
 await db.query("delete from lms.lesson_resources");
 
+console.log("\ncalendar");
+await db.query("insert into lms.assignments (institution_id, course_id, title, due_at, is_published) values ($1,$2,'Cal due', now() + interval '2 days', true), ($1,$2,'Cal draft', now() + interval '3 days', false)", A);
+const range = "now() - interval '30 days', now() + interval '60 days'";
+const titles = (rows) => rows.map((e) => `${e.kind}:${e.title}`);
+r = await as("studentA", `select * from lms.calendar_events(${range})`);
+check("student's calendar lists the due date and live class", titles(r.rows).includes("assignment_due:Cal due") && titles(r.rows).includes("live_class:Live 1"), r.error ?? JSON.stringify(titles(r.rows)));
+check("draft assignments stay off the calendar", !titles(r.rows).includes("assignment_due:Cal draft"));
+check("live class ends after its duration", r.rows.some((e) => e.kind === "live_class" && Date.parse(e.ends_at) - Date.parse(e.starts_at) === 60 * 60 * 1000));
+r = await as("studentA2", `select * from lms.calendar_events(${range})`);
+check("unenrolled student's calendar is empty", r.rows.length === 0, r.error);
+r = await as("lecturerB", `select * from lms.calendar_events(${range})`);
+check("other institution's lecturer sees none of it", r.rows.length === 0, r.error);
+r = await as("lecturerA", `select * from lms.calendar_events(${range})`);
+check("lecturer sees their course's dates", titles(r.rows).includes("assignment_due:Cal due"), r.error);
+r = await as(null, `select * from lms.calendar_events(${range})`, [], "anon");
+check("anonymous visitors can't read calendars", !!r.error || r.rows.length === 0);
+const tokenA = (await as("studentA", "select lms.my_calendar_token() as t")).rows[0]?.t;
+check("student gets a long random feed token", typeof tokenA === "string" && tokenA.length === 64);
+check("the same token comes back next time", (await as("studentA", "select lms.my_calendar_token() as t")).rows[0]?.t === tokenA);
+check("users can't read the feed table", (await as("studentA", "select count(*) from lms.calendar_feeds")).error !== null);
+r = await as("studentA", `select * from lms.calendar_feed($1, ${range})`, [tokenA]);
+check("users can't call the feed function themselves", !!r.error);
+r = await as(null, `select * from lms.calendar_feed($1, ${range})`, [tokenA], "service_role");
+check("server reads the student's events by token", titles(r.rows).includes("assignment_due:Cal due") && !titles(r.rows).includes("assignment_due:Cal draft"), r.error ?? JSON.stringify(titles(r.rows)));
+r = await as(null, `select * from lms.calendar_feed($1, ${range})`, ["x".repeat(64)], "service_role");
+check("an unknown token returns nothing", r.rows.length === 0, r.error);
+const tokenB = (await as("studentA", "select lms.reset_calendar_token() as t")).rows[0]?.t;
+r = await as(null, `select * from lms.calendar_feed($1, ${range})`, [tokenA], "service_role");
+check("after a reset the old link stops working", tokenB && tokenB !== tokenA && r.rows.length === 0, r.error);
+await db.query("delete from lms.assignments where title in ('Cal due', 'Cal draft')");
+await db.query("delete from lms.calendar_feeds");
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
