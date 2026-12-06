@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
@@ -97,4 +98,36 @@ export async function deleteReply(formData: FormData) {
   const supabase = await createClient();
   await supabase.schema("lms").from("discussion_replies").delete().eq("id", parsed.data.id);
   revalidatePath(lessonPath(parsed.data.courseId, parsed.data.lessonId));
+}
+
+// Upvotes and best answers keep the question open after the page reloads.
+const backToQuestion = (courseId: string, lessonId: string, questionId: string) =>
+  redirect(`${lessonPath(courseId, lessonId)}?tab=qa&open=${questionId}#q-${questionId}`);
+
+export async function toggleVote(formData: FormData) {
+  const parsed = readRef(formData);
+  const questionId = uuid.safeParse(formData.get("questionId"));
+  if (!parsed.success || !questionId.success) return;
+  const { courseId, lessonId, id } = parsed.data;
+  const supabase = await createClient();
+  const votes = supabase.schema("lms").from("discussion_votes");
+  if (formData.get("voted") === "true") await votes.delete().eq("reply_id", id);
+  else await votes.insert({ reply_id: id });
+  revalidatePath(lessonPath(courseId, lessonId));
+  backToQuestion(courseId, lessonId, questionId.data);
+}
+
+export async function setBestAnswer(formData: FormData) {
+  const parsed = readRef(formData);
+  const reply = z.union([uuid, z.literal("")]).safeParse(formData.get("replyId") ?? "");
+  if (!parsed.success || !reply.success) return;
+  const { courseId, lessonId, id } = parsed.data;
+  const supabase = await createClient();
+  await supabase
+    .schema("lms")
+    .from("discussion_questions")
+    .update({ best_reply_id: reply.data || null })
+    .eq("id", id);
+  revalidatePath(lessonPath(courseId, lessonId));
+  backToQuestion(courseId, lessonId, id);
 }

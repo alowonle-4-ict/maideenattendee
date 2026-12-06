@@ -18,7 +18,7 @@ import { VideoPlayer } from "./video-player";
 
 type Params = {
   params: Promise<{ courseId: string; lessonId: string }>;
-  searchParams?: Promise<{ tab?: string; qa?: string; t?: string }>;
+  searchParams?: Promise<{ tab?: string; qa?: string; t?: string; open?: string }>;
 };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /** Udemy-style course player: dark top bar, video, overview, content sidebar. */
 export default async function LessonPage({ params, searchParams }: Params) {
   const { courseId, lessonId } = await params;
-  const { tab, qa, t } = (await searchParams) ?? {};
+  const { tab, qa, t, open } = (await searchParams) ?? {};
   const { supabase, user, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
 
   // RLS already hides unpublished or locked lessons from students; this also
@@ -180,6 +180,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
                 userId={user.id}
                 canManage={canManage}
                 filter={qaFilter}
+                openId={open}
               />
             ) : null}
 
