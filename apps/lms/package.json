@@ -28,6 +28,7 @@
     "@uiw/react-codemirror": "^4.25.14",
     "clsx": "^2.1.1",
     "lucide-react": "^0.469.0",
+    "mammoth": "^1.13.1",
     "next": "^15.5.28",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",

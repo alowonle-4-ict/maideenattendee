@@ -38,12 +38,12 @@ export function NoteImport({ courseId }: { courseId: string }) {
       <form action={previewAction} className="space-y-3 rounded-xl border bg-card p-5">
         <input type="hidden" name="courseId" value={courseId} />
         <label className="block space-y-1.5 text-sm font-medium">
-          <span>Lecture note (PDF, up to 4 MB)</span>
+          <span>Lecture note (PDF or Word .docx, up to 4 MB)</span>
           <input
             type="file"
             name="file"
             required
-            accept="application/pdf,.pdf,.txt,.md,text/plain"
+            accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt,.md,text/plain"
             onChange={(e) => setTooBig((e.target.files?.[0]?.size ?? 0) > MAX_NOTE_BYTES)}
             className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:font-medium"
           />

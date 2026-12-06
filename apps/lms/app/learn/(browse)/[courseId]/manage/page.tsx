@@ -40,7 +40,7 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
             Announcements →
           </Link>
           <Link href={`/learn/${course.id}/manage/import`} className="hover:underline">
-            Import lecture note (PDF) →
+            Import lecture note (PDF or Word) →
           </Link>
           <Link href={`/learn/${course.id}/manage/students`} className="hover:underline">
             Students →
