@@ -28,7 +28,7 @@ export async function SiteHeader() {
   const isSuperAdmin = roleRow?.role === "super_admin";
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/95 shadow-sm backdrop-blur">
+    <header className="sticky top-0 z-40 border-b bg-background/95 shadow-sm backdrop-blur print:hidden">
       <div className="container flex h-16 items-center gap-6">
         <Link href="/" className="flex items-center gap-2 font-display text-lg font-bold">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm text-primary-foreground">

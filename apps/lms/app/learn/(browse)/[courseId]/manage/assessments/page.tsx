@@ -29,6 +29,12 @@ export default async function ManageAssessmentsPage({ params }: Params) {
           ← Manage {course.code}
         </Link>
         <h1 className="font-display text-3xl font-bold">Quizzes</h1>
+        <Link
+          href={`/learn/${course.id}/manage/assessments/generate`}
+          className="inline-flex items-center gap-1 pt-2 text-sm font-medium text-primary hover:underline"
+        >
+          Generate questions from your notes with AI →
+        </Link>
       </div>
 
       {(assessments ?? []).length > 0 ? (

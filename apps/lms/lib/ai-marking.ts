@@ -92,8 +92,8 @@ export async function suggestEssayMark(essay: EssayToMark): Promise<SuggestResul
 }
 
 /** The human-readable message from an Anthropic API error, if there is one. */
-function apiErrorDetail(error: InstanceType<typeof Anthropic.APIError>): string {
+export function apiErrorDetail(error: InstanceType<typeof Anthropic.APIError>): string {
   const body = error.error as { error?: { message?: unknown } } | undefined;
   const message = typeof body?.error?.message === "string" ? body.error.message : error.message;
-  return String(message ?? "").replace(/sk-ant-[w-]+/g, "[key]").slice(0, 300);
+  return String(message ?? "").replace(/sk-ant-[\w-]+/g, "[key]").slice(0, 300);
 }
