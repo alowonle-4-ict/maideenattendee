@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatVideoTime, videoClock } from "./video-clock.ts";
+import { formatVideoTime, parseStartTime, videoClock } from "./video-clock.ts";
+
+test("reads ?t= start times", () => {
+  assert.equal(parseStartTime("10"), 10);
+  assert.equal(parseStartTime("0"), 0);
+  assert.equal(parseStartTime(undefined), null);
+  assert.equal(parseStartTime(""), null);
+  assert.equal(parseStartTime("d"), null);
+  assert.equal(parseStartTime("1.5"), null);
+  assert.equal(parseStartTime("-3"), null);
+  assert.equal(parseStartTime("99999"), null);
+});
 
 test("formats video times", () => {
   assert.equal(formatVideoTime(0), "0:00");
