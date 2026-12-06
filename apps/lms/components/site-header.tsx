@@ -24,6 +24,9 @@ export async function SiteHeader() {
         supabase.from("user_roles").select("role").eq("user_id", user.id).maybeSingle(),
       ])
     : [{ data: null }, { data: null }];
+  // Unread messages from lecturers, shown on the Inbox link.
+  const { data: unread } = user ? await supabase.schema("lms").rpc("unread_message_count") : { data: 0 };
+  const unreadCount = typeof unread === "number" ? unread : 0;
   const name = (profile?.full_name as string | undefined) ?? user?.email ?? "";
   const isSuperAdmin = roleRow?.role === "super_admin";
 
@@ -50,6 +53,16 @@ export async function SiteHeader() {
           {user ? (
             <Link href="/learn/calendar" className="font-medium hover:text-primary">
               Calendar
+            </Link>
+          ) : null}
+          {user ? (
+            <Link href="/learn/inbox" className="relative font-medium hover:text-primary" aria-label={unreadCount ? `Inbox, ${unreadCount} unread` : "Inbox"}>
+              Inbox
+              {unreadCount ? (
+                <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              ) : null}
             </Link>
           ) : null}
           {user ? (

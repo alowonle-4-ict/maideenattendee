@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, TrendingDown } from "lucide-react";
+import { AlertTriangle, Download, Mail, TrendingDown } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -75,12 +75,20 @@ export default async function ProgressReportPage({ params }: Params) {
             <AlertTriangle className="h-5 w-5 text-warning" aria-hidden /> Needs attention
           </h2>
           {report.attention.length ? (
-            <a
-              href={`/learn/${course.id}/manage/progress/export`}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-            >
-              <Download className="h-4 w-4" aria-hidden /> Export CSV
-            </a>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/learn/${course.id}/manage/messages/new?to=${report.attention.map((a) => a.id).join(",")}`}
+                className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-muted"
+              >
+                <Mail className="h-4 w-4" aria-hidden /> Message these students
+              </Link>
+              <a
+                href={`/learn/${course.id}/manage/progress/export`}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
+              >
+                <Download className="h-4 w-4" aria-hidden /> Export CSV
+              </a>
+            </div>
           ) : null}
         </div>
         {total === 0 ? (
