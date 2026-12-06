@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { Curriculum } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
 import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
+import { parseStartTime } from "@/lib/video-clock";
 
 import { countLessonQuestions, LessonQa } from "./lesson-qa";
 import { LessonNotes, type Note } from "./lesson-notes";
@@ -48,7 +49,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
   const showOverview = !showQa && !showNotes;
   const qaFilter = qa === "unanswered" || qa === "mine" ? qa : "all";
   // "?t=75" (from My notes) starts the video at that point.
-  const jumpTo = t && /^d{1,5}$/.test(t) ? Number(t) : null;
+  const jumpTo = parseStartTime(t);
   const [questionCount, { data: noteRows }, { data: bookmark }] = await Promise.all([
     countLessonQuestions(supabase, lesson.id),
     // Notes and bookmarks are private: RLS returns only the signed-in user's.

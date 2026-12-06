@@ -25,6 +25,13 @@ export const videoClock = {
   },
 };
 
+/** A "?t=75" link's start time in whole seconds, or null when missing or invalid. */
+export function parseStartTime(value: string | undefined): number | null {
+  if (!value || !/^\d{1,5}$/.test(value)) return null;
+  const seconds = Number(value);
+  return seconds <= 86_400 ? seconds : null;
+}
+
 /** 75 → "1:15", 3723 → "1:02:03". */
 export function formatVideoTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
