@@ -399,6 +399,35 @@ check("lecturer removes a reply; count drops", r.rows.length === 1 && (await as(
 r = await as("lecturerA", "delete from lms.forum_threads where id = $1 returning id", [threadId]);
 check("lecturer deletes the thread and its replies", r.rows.length === 1 && (await count("lecturerA", "lms.forum_posts")) === 0, r.error);
 
+console.log("\nnotes and bookmarks");
+r = await as("studentA", "insert into lms.lesson_notes (lesson_id, body, video_seconds) values ($1, 'Remember this', 42) returning id, user_id, course_id, institution_id", [lessonId]);
+check("student writes a note; owner, course and institution set", r.rows[0]?.user_id === id.studentA && r.rows[0]?.course_id === id.courseA && r.rows[0]?.institution_id === id.instA, r.error);
+const noteId = r.rows[0]?.id;
+const draftLesson = (await db.query("select id from lms.lessons where title='Draft'")).rows[0].id;
+r = await as("studentA", "insert into lms.lesson_notes (lesson_id, body) values ($1, 'Sneaky')", [draftLesson]);
+check("can't note a lesson they can't see", !!r.error);
+r = await as("studentA2", "insert into lms.lesson_notes (lesson_id, body) values ($1, 'Not enrolled')", [lessonId]);
+check("unenrolled student can't write notes", !!r.error);
+r = await as("studentA", "insert into lms.lesson_notes (lesson_id, body, user_id) values ($1, 'Spoof', $2)", [lessonId, id.studentLate]);
+check("can't write a note as someone else", !!r.error);
+check("other students can't read the note", (await count("studentLate", "lms.lesson_notes")) === 0);
+check("course staff can't read the note", (await count("lecturerA", "lms.lesson_notes")) === 0);
+r = await as("studentLate", "update lms.lesson_notes set body = 'Hacked' where id = $1 returning id", [noteId]);
+check("other students can't edit the note", !!r.error || r.rows.length === 0);
+r = await as("lecturerA", "delete from lms.lesson_notes where id = $1 returning id", [noteId]);
+check("staff can't delete the note", !!r.error || r.rows.length === 0);
+r = await as("studentA", "update lms.lesson_notes set body = 'Remember this well' where id = $1 returning body", [noteId]);
+check("the owner edits their note", r.rows[0]?.body === "Remember this well", r.error);
+r = await as("studentA", "insert into lms.lesson_bookmarks (lesson_id) values ($1) returning user_id", [lessonId]);
+check("student bookmarks a lesson", r.rows[0]?.user_id === id.studentA, r.error);
+r = await as("studentA", "insert into lms.lesson_bookmarks (lesson_id) values ($1)", [lessonId]);
+check("bookmarking twice is refused", !!r.error);
+check("bookmarks are private", (await count("studentLate", "lms.lesson_bookmarks")) === 0 && (await count("lecturerA", "lms.lesson_bookmarks")) === 0);
+r = await as("studentA", "delete from lms.lesson_bookmarks where lesson_id = $1 returning lesson_id", [lessonId]);
+check("student removes the bookmark", r.rows.length === 1, r.error);
+r = await as("studentA", "delete from lms.lesson_notes where id = $1 returning id", [noteId]);
+check("the owner deletes their note", r.rows.length === 1, r.error);
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);

@@ -369,10 +369,17 @@ export default async function CoursePage({ params, searchParams }: Params) {
             </section>
           ) : null}
 
-          {!canManage && published && ((assignmentRows ?? []).length > 0 || (quizzes ?? []).length > 0) ? (
-            <Link href={`/learn/${course.id}/grades`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
-              View my grades →
-            </Link>
+          {!canManage && published ? (
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {(assignmentRows ?? []).length > 0 || (quizzes ?? []).length > 0 ? (
+                <Link href={`/learn/${course.id}/grades`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+                  View my grades →
+                </Link>
+              ) : null}
+              <Link href={`/learn/${course.id}/notes`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+                My notes &amp; bookmarks →
+              </Link>
+            </div>
           ) : null}
 
           {(assignmentRows ?? []).length > 0 && (published || canManage) ? (

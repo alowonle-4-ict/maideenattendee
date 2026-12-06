@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { InAppVideo, type VideoApi, type VideoState } from "@/components/in-app-video";
+import { videoClock } from "@/lib/video-clock";
 
 import { saveProgress } from "./actions";
 
@@ -92,6 +93,7 @@ export function VideoPlayer({
       document.removeEventListener("visibilitychange", onHide);
       stopTicking();
       saveRef.current();
+      if (api.current) videoClock.clear(api.current);
     };
   }, [lessonId]);
 
@@ -105,6 +107,7 @@ export function VideoPlayer({
         title={title}
         onReady={(player) => {
           api.current = player;
+          videoClock.set(player);
           setDuration(player.getDuration() || null);
         }}
         onStateChange={onStateChange}

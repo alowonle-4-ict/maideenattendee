@@ -68,7 +68,7 @@ const PAUSED = 2;
 const BUFFERING = 3;
 
 export type VideoState = "playing" | "paused" | "ended";
-export type VideoApi = { getCurrentTime(): number; getDuration(): number };
+export type VideoApi = { getCurrentTime(): number; getDuration(): number; seekTo(seconds: number): void };
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
@@ -136,7 +136,14 @@ export function InAppVideo({
             player.current = p;
             setReady(true);
             setDuration(p.getDuration() || 0);
-            callbacks.current.onReady?.({ getCurrentTime: () => p.getCurrentTime(), getDuration: () => p.getDuration() });
+            callbacks.current.onReady?.({
+              getCurrentTime: () => p.getCurrentTime(),
+              getDuration: () => p.getDuration(),
+              seekTo: (seconds: number) => {
+                p.seekTo(seconds, true);
+                setTime(seconds);
+              },
+            });
             ticker = setInterval(() => {
               setTime(p.getCurrentTime());
               setDuration((d) => d || p.getDuration() || 0);

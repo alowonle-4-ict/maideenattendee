@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { PrintButton } from "@/components/print-button";
 import { answerText, letter } from "@/lib/quiz-export";
 import { loadQuizForExport } from "@/lib/quiz-export-load";
-
-import { PrintButton } from "./print-button";
 
 export const metadata: Metadata = { title: "Print quiz" };
 
