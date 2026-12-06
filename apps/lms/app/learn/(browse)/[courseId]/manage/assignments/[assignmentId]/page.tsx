@@ -39,9 +39,14 @@ export default async function EditAssignmentPage({ params }: Params) {
           ← Assignments
         </Link>
         <h1 className="font-display text-3xl font-bold">{assignment.title as string}</h1>
-        <Link href={`/learn/${course.id}/assignments/${assignmentId}`} className="text-sm hover:underline">
-          View as a student →
-        </Link>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <Link href={`/learn/${course.id}/assignments/${assignmentId}`} className="hover:underline">
+            View as a student →
+          </Link>
+          <Link href={`/learn/${course.id}/manage/assignments/${assignmentId}/peer-review`} className="hover:underline">
+            Peer review →
+          </Link>
+        </div>
       </div>
 
       <section className="space-y-4" aria-labelledby="subs-heading">

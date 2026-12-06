@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { PeerFeedback } from "@/components/peer-feedback";
 import { formatBytes } from "@/lib/assignment-files";
 import { whenFormat } from "@/lib/assignments";
 import { loadCourse } from "@/lib/courses";
@@ -36,6 +37,15 @@ export default async function MarkSubmissionPage({ params }: Params) {
     .select("full_name, matric_number")
     .eq("id", submission.student_id as string)
     .maybeSingle();
+  const [{ data: peerSettings }, { data: peerData }] = await Promise.all([
+    lms.from("peer_review_settings").select("criteria").eq("assignment_id", assignmentId).maybeSingle(),
+    lms.from("peer_reviews").select("id, reviewer_id, scores, comment, submitted_at").eq("submission_id", submissionId).not("submitted_at", "is", null),
+  ]);
+  const peerReviews = (peerData ?? []) as { id: string; reviewer_id: string; scores: number[]; comment: string }[];
+  const { data: reviewers } = peerReviews.length
+    ? await createAdminClient().from("profiles").select("id, full_name").in("id", peerReviews.map((r) => r.reviewer_id))
+    : { data: [] };
+  const reviewerName = new Map((reviewers ?? []).map((p) => [p.id as string, (p.full_name as string) ?? "Student"]));
   const files = (submission.assignment_files as unknown as { id: string; file_name: string; size_bytes: number }[]) ?? [];
   const maxPoints = Number(assignment.max_points);
 
@@ -81,6 +91,21 @@ export default async function MarkSubmissionPage({ params }: Params) {
           </div>
         ) : null}
       </section>
+
+      {peerSettings ? (
+        <section className="space-y-3 rounded-xl border bg-card p-5">
+          <h2 className="font-semibold">Peer reviews</h2>
+          {peerReviews.length ? (
+            <PeerFeedback
+              criteria={peerSettings.criteria as string[]}
+              reviews={peerReviews.map((r) => ({ key: r.id, reviewer: reviewerName.get(r.reviewer_id) ?? "Student", scores: r.scores, comment: r.comment }))}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">No peer reviews of this work yet.</p>
+          )}
+          <p className="text-xs text-muted-foreground">The student sees these scores and comments without reviewers&apos; names.</p>
+        </section>
+      ) : null}
 
       <section className="space-y-3 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">Mark and feedback</h2>

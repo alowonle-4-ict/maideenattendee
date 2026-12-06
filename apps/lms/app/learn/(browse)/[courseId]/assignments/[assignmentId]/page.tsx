@@ -1,8 +1,9 @@
-import { CalendarClock, CheckCircle2, FileText } from "lucide-react";
+import { CalendarClock, CheckCircle2, FileText, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { PeerFeedback } from "@/components/peer-feedback";
 import { formatBytes } from "@/lib/assignment-files";
 import { whenFormat } from "@/lib/assignments";
 import { loadCourse } from "@/lib/courses";
@@ -12,15 +13,16 @@ import { SubmitForm } from "./submit-form";
 
 export const metadata: Metadata = { title: "Assignment" };
 
-type Params = { params: Promise<{ courseId: string; assignmentId: string }> };
+type Params = { params: Promise<{ courseId: string; assignmentId: string }>; searchParams?: Promise<{ reviewed?: string }> };
 
-export default async function AssignmentPage({ params }: Params) {
+export default async function AssignmentPage({ params, searchParams }: Params) {
   const { courseId, assignmentId } = await params;
+  const { reviewed } = (await searchParams) ?? {};
   const { supabase, user, course, canManage } = await loadCourse(courseId);
   const lms = supabase.schema("lms");
 
   // RLS: students see published assignments only; staff see all.
-  const [{ data: a }, { data: submission }, { data: registration }] = await Promise.all([
+  const [{ data: a }, { data: submission }, { data: registration }, { data: peerSettings }, { data: taskData }, { data: feedbackData }] = await Promise.all([
     lms.from("assignments").select("*").eq("id", assignmentId).eq("course_id", courseId).maybeSingle(),
     lms
       .from("assignment_submissions")
@@ -29,7 +31,14 @@ export default async function AssignmentPage({ params }: Params) {
       .eq("student_id", user.id)
       .maybeSingle(),
     supabase.from("course_registrations").select("course_id").eq("course_id", courseId).eq("student_id", user.id).eq("status", "registered").maybeSingle(),
+    lms.from("peer_review_settings").select("criteria, reviews_per_student, due_at").eq("assignment_id", assignmentId).maybeSingle(),
+    lms.rpc("my_peer_review_tasks", { p_assignment_id: assignmentId }),
+    lms.rpc("my_peer_feedback", { p_assignment_id: assignmentId }),
   ]);
+  const tasks = (taskData ?? []) as { review_id: string; submitted_at: string | null }[];
+  const feedback = (feedbackData ?? []) as { scores: number[]; comment: string; submitted_at: string }[];
+  const peerDue = (peerSettings?.due_at as string | null | undefined) ?? null;
+  const peerClosed = peerDue ? Date.now() > Date.parse(peerDue) : false;
   if (!a) notFound();
 
   const maxPoints = Number(a.max_points);
@@ -98,6 +107,53 @@ export default async function AssignmentPage({ params }: Params) {
             ))}
           </ul>
           {submission.comment ? <p className="whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-sm">{submission.comment as string}</p> : null}
+        </section>
+      ) : null}
+
+      {peerSettings && (registration || tasks.length) ? (
+        <section className="space-y-3 rounded-xl border bg-card p-5" aria-labelledby="peer-heading">
+          <h2 id="peer-heading" className="flex items-center gap-2 font-semibold">
+            <Users className="h-5 w-5 text-primary" aria-hidden /> Peer review
+          </h2>
+          {reviewed ? <p role="status" className="text-sm text-success">Review saved. Thank you!</p> : null}
+          {tasks.length ? (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Review {tasks.length} classmate{tasks.length === 1 ? "'s" : "s'"} work. They won't see your name, and you won't see theirs.
+                {peerDue ? ` Due ${whenFormat.format(new Date(peerDue))}${peerClosed ? " (closed)" : ""}.` : ""}
+              </p>
+              <ul className="divide-y rounded-lg border">
+                {tasks.map((t, i) => (
+                  <li key={t.review_id}>
+                    <Link href={`/learn/${course.id}/assignments/${assignmentId}/peer-review/${t.review_id}`} className="flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-muted/60">
+                      <span className="flex-1 font-medium text-primary">Classmate {i + 1}</span>
+                      {t.submitted_at ? (
+                        <span className="inline-flex items-center gap-1 text-xs text-success">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Done
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{peerClosed ? "Missed" : "To do"}</span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              This assignment has peer review. Once you&apos;ve submitted and your lecturer assigns reviewers, you&apos;ll review {peerSettings.reviews_per_student as number} classmate
+              {peerSettings.reviews_per_student === 1 ? "'s" : "s'"} work here, anonymously.
+            </p>
+          )}
+          {feedback.length ? (
+            <div className="space-y-2 border-t pt-4">
+              <h3 className="font-semibold">Feedback from classmates</h3>
+              <PeerFeedback
+                criteria={peerSettings.criteria as string[]}
+                reviews={feedback.map((f, i) => ({ key: String(i), scores: f.scores, comment: f.comment }))}
+              />
+            </div>
+          ) : null}
         </section>
       ) : null}
 
