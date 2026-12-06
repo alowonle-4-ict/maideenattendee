@@ -18,8 +18,14 @@ const smallButton = "rounded-md border px-2 py-1 text-xs hover:bg-muted disabled
 export default async function ManageCoursePage({ params, searchParams }: Params) {
   const { courseId } = await params;
   const { created } = await searchParams;
-  const { course, canManage, settings, sections, lessons } = await loadCourse(courseId);
+  const { supabase, course, canManage, settings, sections, lessons } = await loadCourse(courseId);
   if (!canManage) notFound();
+  const { count: unanswered } = await supabase
+    .schema("lms")
+    .from("discussion_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("course_id", courseId)
+    .eq("is_answered", false);
 
   return (
     <main className="container max-w-3xl space-y-10 py-10">
@@ -29,12 +35,15 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
         </Link>
         <h1 className="font-display text-3xl font-bold">Manage {course.code}</h1>
         <p className="text-muted-foreground">{course.title}</p>
-        <div className="flex gap-5 pt-2 text-sm font-medium text-primary">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 pt-2 text-sm font-medium text-primary">
           <Link href={`/learn/${course.id}/manage/assessments`} className="hover:underline">
             Quizzes →
           </Link>
           <Link href={`/learn/${course.id}/manage/live`} className="hover:underline">
             Live classes →
+          </Link>
+          <Link href={`/learn/${course.id}/manage/questions`} className="hover:underline">
+            Student questions{unanswered ? ` (${unanswered} unanswered)` : ""} →
           </Link>
         </div>
       </div>
