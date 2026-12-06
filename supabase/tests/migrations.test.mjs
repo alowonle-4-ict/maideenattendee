@@ -428,6 +428,22 @@ check("student removes the bookmark", r.rows.length === 1, r.error);
 r = await as("studentA", "delete from lms.lesson_notes where id = $1 returning id", [noteId]);
 check("the owner deletes their note", r.rows.length === 1, r.error);
 
+console.log("\nlesson resources");
+r = await as(null, "insert into lms.lesson_resources (lesson_id, storage_path, file_name, mime_type, size_bytes) values ($1, 'a/b/c/1-slides.pdf', 'Slides.pdf', 'application/pdf', 1000) returning course_id, institution_id", [lessonId], "service_role");
+check("server attaches a file; course and institution come from the lesson", r.rows[0]?.course_id === id.courseA && r.rows[0]?.institution_id === id.instA, r.error);
+await as(null, "insert into lms.lesson_resources (lesson_id, storage_path, file_name, mime_type, size_bytes) values ($1, 'a/b/d/1-key.pdf', 'Answer key.pdf', 'application/pdf', 1000)", [draftLesson], "service_role");
+check("enrolled student sees the published lesson's file only", (await count("studentA", "lms.lesson_resources")) === 1);
+check("lecturer sees files on drafts too", (await count("lecturerA", "lms.lesson_resources")) === 2);
+check("unenrolled student sees no files", (await count("studentA2", "lms.lesson_resources")) === 0);
+check("other institution's lecturer sees no files", (await count("lecturerB", "lms.lesson_resources")) === 0);
+r = await as("lecturerA", "insert into lms.lesson_resources (lesson_id, storage_path, file_name, mime_type, size_bytes) values ($1, 'x/y', 'x.pdf', 'application/pdf', 1)", [lessonId]);
+check("files can't be recorded directly, even by staff", !!r.error);
+r = await as("studentA", "delete from lms.lesson_resources returning id");
+check("students can't delete files", !!r.error || r.rows.length === 0);
+r = await as("lecturerA", "update lms.lesson_resources set file_name = 'Renamed.pdf' returning id");
+check("files can't be changed directly", !!r.error || r.rows.length === 0);
+await db.query("delete from lms.lesson_resources");
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);

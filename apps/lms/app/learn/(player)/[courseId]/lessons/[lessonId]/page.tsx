@@ -8,6 +8,7 @@ import { loadCourse } from "@/lib/courses";
 import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
 import { parseStartTime } from "@/lib/video-clock";
 
+import { LessonDownloads, type LessonFile } from "./lesson-downloads";
 import { countLessonQuestions, LessonQa } from "./lesson-qa";
 import { LessonNotes, type Note } from "./lesson-notes";
 import { toggleBookmark } from "./notes-actions";
@@ -50,7 +51,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
   const qaFilter = qa === "unanswered" || qa === "mine" ? qa : "all";
   // "?t=75" (from My notes) starts the video at that point.
   const jumpTo = parseStartTime(t);
-  const [questionCount, { data: noteRows }, { data: bookmark }] = await Promise.all([
+  const [questionCount, { data: noteRows }, { data: bookmark }, { data: fileRows }] = await Promise.all([
     countLessonQuestions(supabase, lesson.id),
     // Notes and bookmarks are private: RLS returns only the signed-in user's.
     supabase
@@ -62,6 +63,8 @@ export default async function LessonPage({ params, searchParams }: Params) {
       .order("video_seconds", { ascending: true, nullsFirst: false })
       .order("created_at"),
     supabase.schema("lms").from("lesson_bookmarks").select("lesson_id").eq("lesson_id", lesson.id).eq("user_id", user.id).maybeSingle(),
+    // RLS shows a lesson's files to whoever can see the lesson.
+    supabase.schema("lms").from("lesson_resources").select("id, file_name, size_bytes").eq("lesson_id", lesson.id).order("created_at"),
   ]);
   const notes = (noteRows ?? []) as Note[];
   const hasVideo = lesson.kind === "video" && Boolean(lesson.youtube_video_id);
@@ -160,6 +163,8 @@ export default async function LessonPage({ params, searchParams }: Params) {
                 <article className="whitespace-pre-wrap leading-relaxed">{lesson.body}</article>
               )
             ) : null}
+
+            {showOverview ? <LessonDownloads courseId={course.id} lessonId={lesson.id} files={(fileRows ?? []) as LessonFile[]} /> : null}
 
             {showOverview && lesson.kind !== "video" ? (
               <MarkComplete lessonId={lesson.id} initiallyCompleted={Boolean(mine?.completed_at)} />

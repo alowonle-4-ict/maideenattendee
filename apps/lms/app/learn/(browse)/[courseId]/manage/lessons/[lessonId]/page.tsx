@@ -6,6 +6,7 @@ import { loadCourse } from "@/lib/courses";
 import { isHtml } from "@/lib/rich-text";
 
 import { EditLessonForm } from "../../forms";
+import { LessonResourcesEditor, type Resource } from "./lesson-resources-editor";
 
 export const metadata: Metadata = { title: "Edit lesson" };
 
@@ -25,10 +26,16 @@ function toEditorHtml(body: string | null): string {
 
 export default async function EditLessonPage({ params }: Params) {
   const { courseId, lessonId } = await params;
-  const { course, canManage, lessons } = await loadCourse(courseId);
+  const { supabase, course, canManage, lessons } = await loadCourse(courseId);
   if (!canManage) notFound();
   const lesson = lessons.find((l) => l.id === lessonId);
   if (!lesson) notFound();
+  const { data: resourceRows } = await supabase
+    .schema("lms")
+    .from("lesson_resources")
+    .select("id, file_name, size_bytes")
+    .eq("lesson_id", lesson.id)
+    .order("created_at");
 
   return (
     <main className="container max-w-4xl space-y-6 py-10">
@@ -52,6 +59,13 @@ export default async function EditLessonPage({ params }: Params) {
             body: toEditorHtml(lesson.body),
           }}
         />
+      </section>
+      <section className="space-y-3 rounded-xl border bg-card p-5">
+        <div>
+          <h2 className="font-bold">Downloadable files</h2>
+          <p className="text-sm text-muted-foreground">Students who can see this lesson can download these from the lesson page.</p>
+        </div>
+        <LessonResourcesEditor courseId={course.id} lessonId={lesson.id} resources={(resourceRows ?? []) as Resource[]} />
       </section>
       {lesson.is_published ? null : (
         <p className="text-sm text-muted-foreground">
