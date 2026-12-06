@@ -36,7 +36,7 @@ export async function loadCourseCards(supabase: Supabase, userId: string) {
   if (ids.length === 0) return { learning: [], teaching: [] };
 
   const lms = supabase.schema("lms");
-  const [{ data: settings }, { data: lessons }, { data: progress }, { data: lecturerRows }] = await Promise.all([
+  const [{ data: settings }, { data: lessons }, { data: progress }, { data: lecturerRows }, { data: lockedRows }] = await Promise.all([
     lms.from("course_settings").select("course_id, cover_image_url").in("course_id", ids),
     lms
       .from("lessons")
@@ -46,6 +46,8 @@ export async function loadCourseCards(supabase: Supabase, userId: string) {
     lms.from("lesson_progress").select("course_id, completed_at").eq("student_id", userId).in("course_id", ids),
     // Students can't read lecturer profiles directly; this LMS function returns names only.
     lms.rpc("course_lecturer_names", { p_course_ids: ids }),
+    // Locked lessons are hidden from students but still count towards progress.
+    lms.rpc("locked_lessons", { p_course_ids: ids }),
   ]);
 
   const cover = new Map((settings ?? []).map((s) => [s.course_id as string, s.cover_image_url as string | null]));
@@ -54,6 +56,11 @@ export async function loadCourseCards(supabase: Supabase, userId: string) {
     const list = lessonsByCourse.get(l.course_id as string) ?? [];
     list.push({ youtube_video_id: l.youtube_video_id as string | null });
     lessonsByCourse.set(l.course_id as string, list);
+  }
+  for (const l of (lockedRows ?? []) as { course_id: string }[]) {
+    const list = lessonsByCourse.get(l.course_id) ?? [];
+    list.push({ youtube_video_id: null });
+    lessonsByCourse.set(l.course_id, list);
   }
   const completed = new Map<string, number>();
   for (const p of progress ?? []) {
