@@ -2,165 +2,113 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { InAppVideo, type VideoApi, type VideoState } from "@/components/in-app-video";
+
 import { saveProgress } from "./actions";
-
-// Minimal typings for the parts of the YouTube IFrame Player API we use.
-type YTPlayer = {
-  getCurrentTime(): number;
-  getDuration(): number;
-  destroy(): void;
-};
-type YTNamespace = {
-  Player: new (
-    element: HTMLElement,
-    options: {
-      host?: string;
-      videoId: string;
-      playerVars?: Record<string, number | string>;
-      events?: {
-        onReady?: () => void;
-        onStateChange?: (event: { data: number }) => void;
-      };
-    }
-  ) => YTPlayer;
-  PlayerState: { ENDED: 0; PLAYING: 1; PAUSED: 2 };
-};
-declare global {
-  interface Window {
-    YT?: YTNamespace;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let apiPromise: Promise<YTNamespace> | null = null;
-function loadYouTubeApi(): Promise<YTNamespace> {
-  if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (!apiPromise) {
-    apiPromise = new Promise((resolve) => {
-      const previous = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        previous?.();
-        resolve(window.YT!);
-      };
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.async = true;
-      document.head.appendChild(script);
-    });
-  }
-  return apiPromise;
-}
 
 const SAVE_EVERY_MS = 15_000;
 
+/** Lesson video, played in the app, with watch-time tracking for completion. */
 export function VideoPlayer({
   lessonId,
   videoId,
+  title,
   startAt,
   initialWatched,
   initiallyCompleted,
 }: {
   lessonId: string;
   videoId: string;
+  title?: string;
   startAt: number;
   initialWatched: number;
   initiallyCompleted: boolean;
 }) {
-  const container = useRef<HTMLDivElement>(null);
   const [completed, setCompleted] = useState(initiallyCompleted);
   const [watched, setWatched] = useState(initialWatched);
   const [duration, setDuration] = useState<number | null>(null);
 
-  useEffect(() => {
-    let player: YTPlayer | null = null;
-    let tick: ReturnType<typeof setInterval> | null = null;
-    let lastSave = Date.now();
-    let lastTime = startAt;
-    let watchedSoFar = initialWatched;
-    let disposed = false;
+  const api = useRef<VideoApi | null>(null);
+  const tick = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastSave = useRef(Date.now());
+  const lastTime = useRef(startAt);
+  const watchedSoFar = useRef(initialWatched);
 
-    const save = (ended = false) => {
-      if (!player) return;
-      lastSave = Date.now();
-      const total = player.getDuration() || null;
-      void saveProgress({
-        lessonId,
-        positionSeconds: ended ? 0 : player.getCurrentTime(),
-        watchedSeconds: watchedSoFar,
-        durationSeconds: total,
-        ended,
-      }).then((result) => {
-        if (result.ok && result.completed) setCompleted(true);
-      });
-    };
-
-    const stopTicking = () => {
-      if (tick) clearInterval(tick);
-      tick = null;
-    };
-
-    // Count only time that was actually played: a jump of more than two
-    // seconds between one-second ticks is a seek, not watching.
-    const startTicking = () => {
-      stopTicking();
-      lastTime = player?.getCurrentTime() ?? lastTime;
-      tick = setInterval(() => {
-        if (!player) return;
-        const now = player.getCurrentTime();
-        const delta = now - lastTime;
-        if (delta > 0 && delta <= 2) {
-          watchedSoFar += delta;
-          setWatched(Math.round(watchedSoFar));
-        }
-        lastTime = now;
-        if (Date.now() - lastSave >= SAVE_EVERY_MS) save();
-      }, 1000);
-    };
-
-    void loadYouTubeApi().then((YT) => {
-      if (disposed || !container.current) return;
-      player = new YT.Player(container.current, {
-        host: "https://www.youtube-nocookie.com",
-        videoId,
-        playerVars: { start: Math.floor(startAt), rel: 0, playsinline: 1, modestbranding: 1 },
-        events: {
-          onReady: () => setDuration(player?.getDuration() || null),
-          onStateChange: ({ data }) => {
-            if (data === YT.PlayerState.PLAYING) startTicking();
-            if (data === YT.PlayerState.PAUSED) {
-              stopTicking();
-              save();
-            }
-            if (data === YT.PlayerState.ENDED) {
-              stopTicking();
-              save(true);
-            }
-          },
-        },
-      });
+  const save = (ended = false) => {
+    const player = api.current;
+    if (!player) return;
+    lastSave.current = Date.now();
+    void saveProgress({
+      lessonId,
+      positionSeconds: ended ? 0 : player.getCurrentTime(),
+      watchedSeconds: watchedSoFar.current,
+      durationSeconds: player.getDuration() || null,
+      ended,
+    }).then((result) => {
+      if (result.ok && result.completed) setCompleted(true);
     });
+  };
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
+  const stopTicking = () => {
+    if (tick.current) clearInterval(tick.current);
+    tick.current = null;
+  };
+
+  // Count only time that was actually played: a jump of more than two
+  // seconds between one-second ticks is a seek, not watching.
+  const startTicking = () => {
+    stopTicking();
+    lastTime.current = api.current?.getCurrentTime() ?? lastTime.current;
+    tick.current = setInterval(() => {
+      const player = api.current;
+      if (!player) return;
+      const now = player.getCurrentTime();
+      const delta = now - lastTime.current;
+      if (delta > 0 && delta <= 2) {
+        watchedSoFar.current += delta;
+        setWatched(Math.round(watchedSoFar.current));
+      }
+      lastTime.current = now;
+      if (Date.now() - lastSave.current >= SAVE_EVERY_MS) saveRef.current();
+    }, 1000);
+  };
+
+  const onStateChange = (state: VideoState) => {
+    if (state === "playing") startTicking();
+    else {
+      stopTicking();
+      save(state === "ended");
+    }
+  };
+
+  useEffect(() => {
     const onHide = () => {
-      if (document.visibilityState === "hidden") save();
+      if (document.visibilityState === "hidden") saveRef.current();
     };
     document.addEventListener("visibilitychange", onHide);
-
     return () => {
-      disposed = true;
       document.removeEventListener("visibilitychange", onHide);
       stopTicking();
-      save();
-      player?.destroy();
+      saveRef.current();
     };
-  }, [lessonId, videoId, startAt, initialWatched]);
+  }, [lessonId]);
 
   const percent = duration ? Math.min(100, Math.round((watched / duration) * 100)) : null;
 
   return (
     <div>
-      <div className="aspect-video w-full overflow-hidden bg-black">
-        <div ref={container} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
-      </div>
+      <InAppVideo
+        videoId={videoId}
+        startAt={startAt}
+        title={title}
+        onReady={(player) => {
+          api.current = player;
+          setDuration(player.getDuration() || null);
+        }}
+        onStateChange={onStateChange}
+      />
       <p className="border-b px-4 py-2 text-xs text-muted-foreground sm:px-6">
         {completed
           ? "✓ Lesson complete"

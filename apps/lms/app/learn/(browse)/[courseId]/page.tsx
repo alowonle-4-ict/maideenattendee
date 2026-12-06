@@ -283,14 +283,12 @@ export default async function CoursePage({ params, searchParams }: Params) {
                           <span className="text-xs text-muted-foreground">· {liveWhen.format(new Date(l.startsAt))}</span>
                         </span>
                         {l.recording ? (
-                          <a
-                            href={`https://www.youtube.com/watch?v=${l.recording}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <Link
+                            href={`/learn/${course.id}/live/${l.id}/recording`}
                             className="text-xs font-medium text-primary hover:underline"
                           >
-                            Watch recording ↗
-                          </a>
+                            Watch recording
+                          </Link>
                         ) : (
                           <span className="text-xs text-muted-foreground">No recording</span>
                         )}
