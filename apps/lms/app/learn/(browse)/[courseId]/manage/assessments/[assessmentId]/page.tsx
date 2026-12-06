@@ -87,6 +87,15 @@ export default async function EditAssessmentPage({ params }: Params) {
           <Link href={`/learn/${course.id}/assessments/${assessmentId}`} className="hover:underline">
             Preview as a student →
           </Link>
+          <Link href={`/learn/${course.id}/manage/assessments/generate?quiz=${assessmentId}`} className="hover:underline">
+            Generate questions from notes →
+          </Link>
+          <a href={`/learn/${course.id}/manage/assessments/${assessmentId}/export`} className="hover:underline">
+            Export CSV
+          </a>
+          <Link href={`/learn/${course.id}/manage/assessments/${assessmentId}/print`} className="hover:underline">
+            Print / PDF
+          </Link>
           <Link href={`/learn/${course.id}/manage/assessments/${assessmentId}/marking`} className="font-medium text-primary hover:underline">
             Marking
             {(attempts ?? []).filter((a) => a.status === "submitted").length
