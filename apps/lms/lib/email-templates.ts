@@ -4,7 +4,7 @@
 
 import { plainText } from "./search.ts";
 
-export type EmailKind = "announcements" | "messages";
+export type EmailKind = "announcements" | "messages" | "reminders";
 /** `oneClickUrl` takes a POST with no confirmation (RFC 8058); `unsubscribeUrl` is the page people click. */
 export type Email = { to: string; subject: string; html: string; text: string; unsubscribeUrl: string; oneClickUrl: string };
 
@@ -43,6 +43,7 @@ export function oneClickUrl(base: string, token: string, kind: EmailKind): strin
 const KIND_LABEL: Record<EmailKind, string> = {
   announcements: "course announcements",
   messages: "new messages from lecturers",
+  reminders: "due-date reminders",
 };
 
 function layout({ heading, preheader, content, button, footer }: { heading: string; preheader: string; content: string; button: { label: string; url: string }; footer: string }) {
@@ -138,5 +139,58 @@ export function messageEmail(o: {
       footer: footerHtml("messages", unsub, settings, why),
     }),
     text: `${o.subject}\nFrom ${sender} · ${o.course.code} · ${o.course.title}\n\n${o.body}\n\nRead and reply: ${url}\n(Replies to this email aren't read.)\n\n${footerText("messages", unsub, settings, why)}`,
+  };
+}
+
+export type ReminderItem = { kind: "assignment" | "quiz" | "peer_review"; courseCode: string; title: string; dueAt: string; path: string };
+
+const REMINDER_VERB: Record<ReminderItem["kind"], string> = {
+  assignment: "Submit assignment",
+  quiz: "Take quiz",
+  peer_review: "Write your peer reviews for",
+};
+
+const lagos = new Intl.DateTimeFormat("en-NG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+
+/** When something is due, in Lagos time. */
+export function dueLabel(iso: string): string {
+  return lagos.format(new Date(iso));
+}
+
+/** One digest per student of unfinished work due in the next 24 hours, soonest first. */
+export function reminderEmail(o: { to: string; base: string; token: string; items: ReminderItem[] }): Email {
+  const items = [...o.items].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const settings = absolute(o.base, "/learn/email-settings");
+  const unsub = unsubscribeUrl(o.base, o.token, "reminders");
+  const why = "You're getting this because you have unfinished work due soon on Maideen LMS.";
+  const n = items.length;
+  const heading = n === 1 ? "1 thing is due in the next 24 hours" : `${n} things are due in the next 24 hours`;
+  const first = items[0];
+  const subject = n === 1 && first ? `Due soon: [${first.courseCode}] ${first.title}` : `Due soon: ${n} items in the next 24 hours`;
+  const rows = items
+    .map(
+      (i) =>
+        `<tr><td style="padding:10px 0;border-bottom:1px solid #e4e4e7"><a href="${escapeHtml(absolute(o.base, i.path))}" style="color:${BRAND};font-weight:bold;text-decoration:none">${escapeHtml(`${REMINDER_VERB[i.kind]} ${i.title}`)}</a><br><span style="font-size:13px;color:#71717a">${escapeHtml(i.courseCode)} · due ${escapeHtml(dueLabel(i.dueAt))}</span></td></tr>`,
+    )
+    .join("");
+  return {
+    to: o.to,
+    unsubscribeUrl: unsub,
+    oneClickUrl: oneClickUrl(o.base, o.token, "reminders"),
+    subject: subject.slice(0, 250),
+    html: layout({
+      heading,
+      preheader: items.map((i) => `${i.courseCode} ${i.title}`).join(", ").slice(0, 140),
+      content: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.5">${rows}</table>`,
+      button: { label: "Open Maideen LMS", url: absolute(o.base, "/learn") },
+      footer: footerHtml("reminders", unsub, settings, why),
+    }),
+    text: [
+      heading,
+      "",
+      ...items.map((i) => `- ${REMINDER_VERB[i.kind]} ${i.title} (${i.courseCode}), due ${dueLabel(i.dueAt)}\n  ${absolute(o.base, i.path)}`),
+      "",
+      footerText("reminders", unsub, settings, why),
+    ].join("\n"),
   };
 }

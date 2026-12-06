@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: "Email settings", robots: { index: fa
 const LABEL: Record<UnsubscribeKind, string> = {
   announcements: "course announcements",
   messages: "new messages from lecturers",
+  reminders: "work that's due soon",
   all: "Maideen LMS notifications",
 };
 
