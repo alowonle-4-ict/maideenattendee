@@ -3,11 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
+import { BadgeList } from "@/components/badge-list";
 import { CourseThumbnail } from "@/components/course-card";
 import { SearchBox } from "@/components/search-box";
 import { StarRating } from "@/components/star-rating";
 import { DueSoonPanel } from "@/components/due-soon-panel";
 import { Curriculum, formatTotal } from "@/components/curriculum";
+import { loadCourseBadges } from "@/lib/badges-server";
 import { loadCourse } from "@/lib/courses";
 import { loadDueSoon } from "@/lib/due-soon";
 import { certificateStatus } from "@/lib/certificates";
@@ -37,7 +39,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function CoursePage({ params, searchParams }: Params) {
   const { courseId } = await params;
   const { notice, certificate_error: certificateError } = await searchParams;
-  const { supabase, user, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
+  const loaded = await loadCourse(courseId);
+  const { supabase, user, course, canManage, settings, sections, lessons, progress } = loaded;
   const published = settings?.is_published ?? false;
 
   const [{ data: quizzes }, { data: lecturerRows }, { data: cover }, { data: liveRows }] = await Promise.all([
@@ -82,6 +85,9 @@ export default async function CoursePage({ params, searchParams }: Params) {
   // Certificate progress, for students on courses that award one.
   const certificate =
     settings?.certificate_enabled && !canManage ? await certificateStatus(supabase, courseId, user.id) : null;
+  // Badges, for enrolled students; newly earned ones are stored (and celebrated) on this visit.
+  const badges = !canManage && enrolment && published ? await loadCourseBadges(loaded) : null;
+  const freshBadges = badges ? badges.badges.filter((b) => badges.fresh.includes(b.key)) : [];
   const liveClasses = (liveRows ?? []).map((l) => ({
     id: l.id as string,
     title: l.title as string,
@@ -232,6 +238,16 @@ export default async function CoursePage({ params, searchParams }: Params) {
                     </ul>
                   )}
                   {certificateError ? <p className="text-xs text-destructive">{certificateError}</p> : null}
+                </div>
+              ) : null}
+              {badges && badges.badges.length ? (
+                <div className="space-y-3 rounded-lg border p-3">
+                  {freshBadges.length ? (
+                    <p role="status" className="rounded-md bg-warning/15 px-3 py-2 text-sm font-semibold">
+                      New badge{freshBadges.length === 1 ? "" : "s"}: {freshBadges.map((b) => b.title).join(", ")} 🎉
+                    </p>
+                  ) : null}
+                  <BadgeList badges={badges.badges} />
                 </div>
               ) : null}
               {canManage && settings?.certificate_enabled ? (

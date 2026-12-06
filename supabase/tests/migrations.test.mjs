@@ -813,6 +813,24 @@ r = await as("studentA", "select best_reply_id from lms.discussion_questions whe
 check("deleting the best answer clears it", r.rows[0]?.best_reply_id === null, JSON.stringify(r.rows));
 await db.query("delete from lms.discussion_questions where id = any($1)", [[vq, otherQ]]);
 
+console.log("\nbadges");
+r = await as("studentA", "insert into lms.badges_earned (user_id, course_id, badge_key, title) values ($1, $2, 'course-complete', 'Course complete')", [id.studentA, id.courseA]);
+check("students can't award themselves badges", !!r.error);
+r = await as("lecturerA", "insert into lms.badges_earned (user_id, course_id, badge_key, title) values ($1, $2, 'course-complete', 'Course complete')", [id.studentA, id.courseA]);
+check("staff can't award badges directly either", !!r.error);
+r = await as(null, "insert into lms.badges_earned (user_id, course_id, badge_key, title, earned_at) values ($1, $2, 'first-lesson', 'First steps', now() - interval '2 days'), ($3, $2, 'first-lesson', 'First steps', now())", [id.studentA, id.courseA, id.studentLate], "service_role");
+check("the server records earned badges", !r.error, r.error);
+r = await as(null, "insert into lms.badges_earned (user_id, course_id, badge_key, title) values ($1, $2, 'first-lesson', 'First steps') on conflict do nothing returning badge_key", [id.studentA, id.courseA], "service_role");
+check("a badge is earned once (the original date stays)", r.rows.length === 0, r.error);
+check("students see only their own badges", (await count("studentA", "lms.badges_earned")) === 1);
+check("course staff see their course's badges", (await count("lecturerA", "lms.badges_earned")) === 2);
+check("other institutions' staff see none", (await count("lecturerB", "lms.badges_earned")) === 0);
+r = await as("studentA", "update lms.badges_earned set earned_at = now() - interval '1 year'");
+check("students can't change their badges", !!r.error);
+r = await as("studentA", "delete from lms.badges_earned returning badge_key");
+check("or delete them", !!r.error || r.rows.length === 0);
+await db.query("delete from lms.badges_earned");
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
