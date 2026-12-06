@@ -99,7 +99,8 @@ export default async function CoursePage({ params, searchParams }: Params) {
   const ordered = sections.flatMap((s) => lessons.filter((l) => l.section_id === s.id));
   const completedIds = new Set(ordered.filter((l) => progress.get(l.id)?.completed_at).map((l) => l.id));
   const percent = ordered.length ? Math.round((completedIds.size / ordered.length) * 100) : 0;
-  const nextLesson = ordered.find((l) => !completedIds.has(l.id)) ?? ordered[0];
+  // The first unfinished lesson the student can open (locked ones explain themselves if that's all that's left).
+  const nextLesson = ordered.find((l) => !completedIds.has(l.id) && !l.locked) ?? ordered.find((l) => !completedIds.has(l.id)) ?? ordered[0];
   const totalSeconds = ordered.reduce((sum, l) => sum + (l.duration_seconds ?? 0), 0);
   const videoCount = ordered.filter((l) => l.kind === "video").length;
   const firstVideo = ordered.find((l) => l.youtube_video_id)?.youtube_video_id;

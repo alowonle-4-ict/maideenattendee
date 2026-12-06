@@ -1,10 +1,11 @@
-import { Bookmark, ChevronLeft, ChevronRight, Trophy } from "lucide-react";
+import { Bookmark, ChevronLeft, ChevronRight, Lock, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Curriculum } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
+import { lockMessage } from "@/lib/lesson-locks";
 import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
 import { parseStartTime } from "@/lib/video-clock";
 
@@ -45,8 +46,10 @@ export default async function LessonPage({ params, searchParams }: Params) {
   const next = ordered[index + 1];
   const mine = progress.get(lesson.id);
   const completedIds = new Set(ordered.filter((l) => progress.get(l.id)?.completed_at).map((l) => l.id));
-  const showQa = tab === "qa";
-  const showNotes = tab === "notes";
+  // A locked lesson shows only its title and what unlocks it (the database hides the rest).
+  const lock = lesson.locked;
+  const showQa = !lock && tab === "qa";
+  const showNotes = !lock && tab === "notes";
   const showOverview = !showQa && !showNotes;
   const qaFilter = qa === "unanswered" || qa === "mine" ? qa : "all";
   // "?t=75" (from My notes) starts the video at that point.
@@ -107,6 +110,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
           ) : null}
 
           <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
+            {lock ? null : (
             <nav className="flex gap-6 border-b" aria-label="Lesson sections">
               <a href="?" className={tabClass(showOverview)} aria-current={showOverview ? "page" : undefined}>
                 Overview
@@ -118,12 +122,14 @@ export default async function LessonPage({ params, searchParams }: Params) {
                 Notes{notes.length ? ` (${notes.length})` : ""}
               </a>
             </nav>
+            )}
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground">
                 Lesson {index + 1} of {ordered.length}
               </p>
               <div className="flex items-start justify-between gap-3">
                 <h1 className="font-display text-2xl font-bold">{lesson.title}</h1>
+                {lock ? null : (
                 <form action={toggleBookmark} className="shrink-0">
                   <input type="hidden" name="courseId" value={course.id} />
                   <input type="hidden" name="lessonId" value={lesson.id} />
@@ -136,11 +142,35 @@ export default async function LessonPage({ params, searchParams }: Params) {
                     <Bookmark className={`h-3.5 w-3.5 ${bookmark ? "fill-current" : ""}`} aria-hidden /> {bookmark ? "Bookmarked" : "Bookmark"}
                   </button>
                 </form>
+                )}
               </div>
               {canManage && !lesson.is_published ? (
                 <p className="text-xs text-warning">Draft: students can&apos;t see this lesson yet.</p>
               ) : null}
             </div>
+
+            {lock ? (
+              <div className="space-y-3 rounded-xl border bg-muted/40 p-6 text-center">
+                <Lock className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden />
+                <p className="font-semibold">This lesson is locked</p>
+                <p className="text-sm text-muted-foreground">{lockMessage(lock)}</p>
+                {lock.reason === "quiz" && lock.quizId ? (
+                  <Link
+                    href={`/learn/${course.id}/assessments/${lock.quizId}`}
+                    className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+                  >
+                    Go to the quiz
+                  </Link>
+                ) : previous ? (
+                  <Link
+                    href={`/learn/${course.id}/lessons/${previous.id}`}
+                    className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+                  >
+                    Go to the previous lesson
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
 
             {showQa ? (
               <LessonQa
@@ -166,7 +196,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
 
             {showOverview ? <LessonDownloads courseId={course.id} lessonId={lesson.id} files={(fileRows ?? []) as LessonFile[]} /> : null}
 
-            {showOverview && lesson.kind !== "video" ? (
+            {showOverview && !lock && lesson.kind !== "video" ? (
               <MarkComplete lessonId={lesson.id} initiallyCompleted={Boolean(mine?.completed_at)} />
             ) : null}
 

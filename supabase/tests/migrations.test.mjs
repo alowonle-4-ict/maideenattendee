@@ -520,6 +520,50 @@ r = await as("studentA", "delete from lms.course_reviews where id = $1 returning
 check("the reviewer deletes their review", r.rows.length === 1, r.error);
 await db.query("delete from lms.course_reviews");
 
+console.log("\nlesson prerequisites");
+const week2 = (await db.query("insert into lms.sections (institution_id, course_id, title, position) values ($1,$2,'Week 2',1) returning id", A)).rows[0].id;
+const gateQuiz = (await db.query("insert into lms.assessments (institution_id, course_id, title, is_published, pass_mark) values ($1,$2,'Gate quiz',true,50) returning id", A)).rows[0].id;
+const hiddenQuiz = (await db.query("select id from lms.assessments where title='Hidden quiz'")).rows[0].id;
+await db.query(
+  `insert into lms.lessons (institution_id, course_id, section_id, kind, title, body, is_published, position, unlock_after_previous, unlock_quiz_id) values
+   ($1,$2,$3,'article','Step 1','one',true,1,false,null),
+   ($1,$2,$3,'article','Step 2','two',true,2,true,null),
+   ($1,$2,$3,'article','Step 3','three',true,3,false,$4),
+   ($1,$2,$3,'article','Step 4','four',true,4,false,$5)`,
+  [...A, week2, gateQuiz, hiddenQuiz]
+);
+const step = async (title) => (await db.query("select id from lms.lessons where title=$1", [title])).rows[0].id;
+const [step1, step2, step3] = [await step("Step 1"), await step("Step 2"), await step("Step 3")];
+const seen = async (user) => (await as(user, "select title from lms.lessons where title like 'Step %' order by title")).rows.map((x) => x.title).join(",");
+check("locked lessons are hidden; an unpublished gate quiz doesn't lock", (await seen("studentLate")) === "Step 1,Step 4", await seen("studentLate"));
+check("lecturer sees every lesson", (await seen("lecturerA")) === "Step 1,Step 2,Step 3,Step 4");
+r = await as("studentLate", "select title, reason, previous_title, quiz_title from lms.locked_lessons($1) order by title", [[id.courseA]]);
+check("student gets the locked titles and what unlocks them", JSON.stringify(r.rows) === JSON.stringify([
+  { title: "Step 2", reason: "previous", previous_title: "Step 1", quiz_title: null },
+  { title: "Step 3", reason: "quiz", previous_title: "Step 2", quiz_title: "Gate quiz" },
+]), r.error ?? JSON.stringify(r.rows));
+r = await as("lecturerA", "select * from lms.locked_lessons($1)", [[id.courseA]]);
+check("staff have no locked lessons", r.rows.length === 0, r.error);
+r = await as("studentA2", "select * from lms.locked_lessons($1)", [[id.courseA]]);
+check("outsiders get no titles", r.rows.length === 0, r.error);
+r = await as("studentLate", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id, completed_at) values ($1,$2,$3,$4, now())", [id.studentLate, step2, ...A]);
+check("can't record progress on a locked lesson", !!r.error);
+r = await as("studentLate", "insert into lms.lesson_progress (student_id, lesson_id, institution_id, course_id, completed_at) values ($1,$2,$3,$4, now())", [id.studentLate, step1, ...A]);
+check("student finishes step 1", !r.error, r.error);
+check("finishing the previous lesson unlocks the next", (await seen("studentLate")) === "Step 1,Step 2,Step 4", await seen("studentLate"));
+await db.query("insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number, status, score, max_score) values ($1,$2,$3,$4,1,'graded',40,100)", [id.instA, gateQuiz, id.courseA, id.studentLate]);
+check("a score under the pass mark keeps it locked", !(await seen("studentLate")).includes("Step 3"));
+await db.query("insert into lms.attempts (institution_id, assessment_id, course_id, student_id, attempt_number, status, score, max_score) values ($1,$2,$3,$4,2,'graded',60,100)", [id.instA, gateQuiz, id.courseA, id.studentLate]);
+check("passing the quiz unlocks the lesson", (await seen("studentLate")) === "Step 1,Step 2,Step 3,Step 4", await seen("studentLate"));
+check("unlocks are per student", (await seen("studentA")) === "Step 1,Step 4", await seen("studentA"));
+const otherQuiz = (await db.query("insert into lms.assessments (institution_id, course_id, title, is_published) values ($1,$2,'B quiz',true) returning id", [id.instB, id.courseB])).rows[0].id;
+r = await as("lecturerA", "update lms.lessons set unlock_quiz_id = $1 where id = $2", [otherQuiz, step3]);
+check("the unlocking quiz must be in the same course", !!r.error);
+r = await as("lecturerA", "update lms.lessons set unlock_after_previous = true where id = $1 returning unlock_after_previous", [step3]);
+check("lecturer sets a prerequisite", r.rows[0]?.unlock_after_previous === true, r.error);
+await db.query("delete from lms.sections where id = $1", [week2]);
+await db.query("delete from lms.assessments where id = any($1)", [[gateQuiz, otherQuiz]]);
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);

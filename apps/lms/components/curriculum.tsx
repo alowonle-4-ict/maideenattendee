@@ -1,7 +1,8 @@
-import { CheckCircle2, Circle, FileText, ListChecks, PlayCircle } from "lucide-react";
+import { CheckCircle2, Circle, FileText, ListChecks, Lock, PlayCircle } from "lucide-react";
 import Link from "next/link";
 
 import type { Lesson, Section } from "@/lib/courses";
+import { lockMessage } from "@/lib/lesson-locks";
 
 export function formatTotal(seconds: number) {
   if (seconds <= 0) return null;
@@ -20,6 +21,7 @@ function lessonLength(lesson: Lesson) {
 
 function LessonIcon({ lesson }: { lesson: Lesson }) {
   const cls = "h-4 w-4 shrink-0 text-muted-foreground";
+  if (lesson.locked) return <Lock className={cls} aria-hidden />;
   if (lesson.kind === "video") return <PlayCircle className={cls} aria-hidden />;
   if (lesson.kind === "quiz") return <ListChecks className={cls} aria-hidden />;
   return <FileText className={cls} aria-hidden />;
@@ -87,12 +89,15 @@ export function Curriculum({
                       <Link
                         href={`/learn/${courseId}/lessons/${lesson.id}`}
                         aria-current={isCurrent ? "page" : undefined}
+                        title={lesson.locked ? lockMessage(lesson.locked) : undefined}
                         className={`flex items-start gap-3 px-4 py-2.5 text-sm hover:bg-muted/60 ${
                           isCurrent ? "bg-primary/10" : ""
                         }`}
                       >
                         {sidebar ? (
-                          isDone ? (
+                          lesson.locked ? (
+                            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Locked" />
+                          ) : isDone ? (
                             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Completed" />
                           ) : (
                             <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Not completed" />
@@ -103,11 +108,11 @@ export function Curriculum({
                           </span>
                         )}
                         <span className="flex-1 space-y-0.5">
-                          <span className={`block ${isCurrent ? "font-semibold" : ""}`}>{lesson.title}</span>
+                          <span className={`block ${isCurrent ? "font-semibold" : ""} ${lesson.locked ? "text-muted-foreground" : ""}`}>{lesson.title}</span>
                           {sidebar ? (
                             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                               <LessonIcon lesson={lesson} />
-                              {lessonLength(lesson) ?? (lesson.kind === "video" ? "Video" : "Reading")}
+                              {lesson.locked ? "Locked" : lessonLength(lesson) ?? (lesson.kind === "video" ? "Video" : "Reading")}
                             </span>
                           ) : null}
                         </span>

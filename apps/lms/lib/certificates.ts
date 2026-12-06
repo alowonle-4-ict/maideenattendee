@@ -29,7 +29,7 @@ export function verifyUrl(code: string) {
  */
 export async function certificateStatus(supabase: Supabase, courseId: string, userId: string) {
   const lms = supabase.schema("lms");
-  const [{ data: settings }, { data: lessons }, { data: progress }, { data: quizzes }, { data: attempts }, { data: existing }] =
+  const [{ data: settings }, { data: lessons }, { data: progress }, { data: quizzes }, { data: attempts }, { data: existing }, { data: lockedRows }] =
     await Promise.all([
       lms.from("course_settings").select("certificate_enabled").eq("course_id", courseId).maybeSingle(),
       lms.from("lessons").select("id, is_published, available_from").eq("course_id", courseId),
@@ -42,12 +42,15 @@ export async function certificateStatus(supabase: Supabase, courseId: string, us
         .eq("student_id", userId)
         .eq("status", "graded"),
       lms.from("certificates").select(CERT_COLUMNS).eq("course_id", courseId).eq("student_id", userId).maybeSingle(),
+      // Lessons still locked by a prerequisite are hidden but still required.
+      lms.rpc("locked_lessons", { p_course_ids: [courseId] }),
     ]);
 
   const now = Date.now();
   const lessonIds = (lessons ?? [])
     .filter((l) => l.is_published && (!l.available_from || Date.parse(l.available_from as string) <= now))
-    .map((l) => l.id as string);
+    .map((l) => l.id as string)
+    .concat(((lockedRows ?? []) as { id: string }[]).map((l) => l.id));
   const completed = new Set((progress ?? []).filter((p) => p.completed_at).map((p) => p.lesson_id as string));
 
   const best = new Map<string, number>();

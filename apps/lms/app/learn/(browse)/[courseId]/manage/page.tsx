@@ -1,8 +1,10 @@
+import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { loadCourse } from "@/lib/courses";
+import { ruleSummary } from "@/lib/lesson-locks";
 import { youtubeThumbnail } from "@/lib/youtube";
 
 import { deleteLesson, deleteSection, moveLesson, setLessonPublished } from "./actions";
@@ -135,6 +137,11 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
                       >
                         {lesson.title}
                       </Link>
+                      {ruleSummary(lesson) ? (
+                        <span title={ruleSummary(lesson) ?? undefined} className="text-muted-foreground">
+                          <Lock className="h-3.5 w-3.5" aria-label={ruleSummary(lesson) ?? undefined} />
+                        </span>
+                      ) : null}
                       <span className={`text-xs ${lesson.is_published ? "text-success" : "text-warning"}`}>
                         {lesson.is_published ? "Published" : "Draft"}
                       </span>
