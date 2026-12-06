@@ -7,10 +7,14 @@ import { Curriculum } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
 import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
 
+import { countLessonQuestions, LessonQa } from "./lesson-qa";
 import { MarkComplete } from "./mark-complete";
 import { VideoPlayer } from "./video-player";
 
-type Params = { params: Promise<{ courseId: string; lessonId: string }> };
+type Params = {
+  params: Promise<{ courseId: string; lessonId: string }>;
+  searchParams?: Promise<{ tab?: string; qa?: string }>;
+};
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { courseId, lessonId } = await params;
@@ -19,9 +23,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** Udemy-style course player: dark top bar, video, overview, content sidebar. */
-export default async function LessonPage({ params }: Params) {
+export default async function LessonPage({ params, searchParams }: Params) {
   const { courseId, lessonId } = await params;
-  const { course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
+  const { tab, qa } = (await searchParams) ?? {};
+  const { supabase, user, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
 
   // RLS already hides unpublished or locked lessons from students; this also
   // keeps students out while the whole course is still a draft.
@@ -36,6 +41,11 @@ export default async function LessonPage({ params }: Params) {
   const next = ordered[index + 1];
   const mine = progress.get(lesson.id);
   const completedIds = new Set(ordered.filter((l) => progress.get(l.id)?.completed_at).map((l) => l.id));
+  const showQa = tab === "qa";
+  const qaFilter = qa === "unanswered" || qa === "mine" ? qa : "all";
+  const questionCount = await countLessonQuestions(supabase, lesson.id);
+  const tabClass = (active: boolean) =>
+    `-mb-px border-b-2 pb-3 text-sm font-bold ${active ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -73,9 +83,14 @@ export default async function LessonPage({ params }: Params) {
           ) : null}
 
           <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
-            <div className="border-b pb-3">
-              <span className="border-b-2 border-foreground pb-3 text-sm font-bold">Overview</span>
-            </div>
+            <nav className="flex gap-6 border-b" aria-label="Lesson sections">
+              <a href="?" className={tabClass(!showQa)} aria-current={!showQa ? "page" : undefined}>
+                Overview
+              </a>
+              <a href="?tab=qa" className={tabClass(showQa)} aria-current={showQa ? "page" : undefined}>
+                Q&amp;A{questionCount ? ` (${questionCount})` : ""}
+              </a>
+            </nav>
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground">
                 Lesson {index + 1} of {ordered.length}
@@ -86,7 +101,18 @@ export default async function LessonPage({ params }: Params) {
               ) : null}
             </div>
 
-            {lesson.body ? (
+            {showQa ? (
+              <LessonQa
+                supabase={supabase}
+                courseId={course.id}
+                lessonId={lesson.id}
+                userId={user.id}
+                canManage={canManage}
+                filter={qaFilter}
+              />
+            ) : null}
+
+            {!showQa && lesson.body ? (
               isHtml(lesson.body) ? (
                 // Cleaned again on render, so even rows written before the editor existed are safe.
                 <article className="lesson-content" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(lesson.body) }} />
@@ -95,7 +121,7 @@ export default async function LessonPage({ params }: Params) {
               )
             ) : null}
 
-            {lesson.kind !== "video" ? (
+            {!showQa && lesson.kind !== "video" ? (
               <MarkComplete lessonId={lesson.id} initiallyCompleted={Boolean(mine?.completed_at)} />
             ) : null}
 
