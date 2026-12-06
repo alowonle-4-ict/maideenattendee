@@ -36,6 +36,9 @@ export default async function ManageCoursePage({ params, searchParams }: Params)
         <h1 className="font-display text-3xl font-bold">Manage {course.code}</h1>
         <p className="text-muted-foreground">{course.title}</p>
         <div className="flex flex-wrap gap-x-5 gap-y-1 pt-2 text-sm font-medium text-primary">
+          <Link href={`/learn/${course.id}/manage/announcements`} className="hover:underline">
+            Announcements →
+          </Link>
           <Link href={`/learn/${course.id}/manage/import`} className="hover:underline">
             Import lecture note (PDF) →
           </Link>
