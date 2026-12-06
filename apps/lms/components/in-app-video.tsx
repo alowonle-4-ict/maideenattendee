@@ -261,8 +261,8 @@ export function InAppVideo({
       />
 
       {/* Before the first play: our own poster, so no YouTube title bar or logo shows. */}
-      {!started ? (
-        <div className="pointer-events-none absolute inset-0 z-20">
+      {!started || state === "ended" ? (
+        <div className="pointer-events-none absolute inset-0 z-20 bg-black">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
@@ -274,7 +274,12 @@ export function InAppVideo({
 
       {/* Paused or finished: dim the frame (hides YouTube's pause/end overlays) and show our button. */}
       {!started || state === "paused" || state === "ended" ? (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/55">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          {/* Solid band over the top edge, where YouTube shows its title and channel when paused. */}
+          <div
+            className="absolute inset-x-0 top-0 h-[30%]"
+            style={{ background: "linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%)" }}
+          />
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white/95 text-slate-900 shadow-lg sm:h-20 sm:w-20">
             {state === "ended" ? (
               <RotateCcw className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden />
@@ -294,7 +299,7 @@ export function InAppVideo({
 
       {/* Control bar */}
       <div
-        className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2 pt-8 text-white transition-opacity ${
+        className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/80 to-transparent px-3 pb-2 pt-10 text-white transition-opacity ${
           controlsVisible ? "opacity-100" : "opacity-0"
         }`}
       >
@@ -307,7 +312,7 @@ export function InAppVideo({
           onChange={(e) => seek(Number(e.target.value))}
           aria-label="Seek"
           disabled={!ready}
-          className="h-1 w-full cursor-pointer accent-primary"
+          className="h-3 w-full cursor-pointer accent-primary"
         />
         <div className="mt-1.5 flex items-center gap-3 text-sm">
           <button type="button" onClick={toggle} disabled={!ready} aria-label={playing ? "Pause" : "Play"} className="p-1">
