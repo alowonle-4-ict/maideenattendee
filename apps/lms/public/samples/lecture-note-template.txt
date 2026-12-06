@@ -1,0 +1,45 @@
+COURSE NOTE: CSC 101 Introduction to Computing
+
+Sample lecture note for Maideen LMS. Keep the SECTION, 1.1 and VIDEO: lines; replace everything else with your own content and links.
+
+SECTION 1: Introduction to Computers
+
+VIDEO: https://www.youtube.com/watch?v=jNQXAC9IVRw
+
+This section explains what a computer is, the main parts of a computer system and how computers have changed over time. Text placed here, before the first subsection, becomes the section's Introduction lesson.
+
+1.1 What is a computer?
+
+VIDEO: https://www.youtube.com/watch?v=jNQXAC9IVRw
+
+A computer is an electronic device that accepts data as input, processes it according to a set of instructions called a program, stores the results and produces output. Every computer, from a phone to a supercomputer, follows this input-process-output cycle.
+
+1.1.1 Characteristics of a computer
+
+• Speed: modern processors carry out billions of instructions every second.
+• Accuracy: given correct data and instructions, results are correct every time.
+• Storage: large amounts of data can be kept and found again quickly.
+• Diligence: a computer does not get tired or lose concentration.
+
+1.2 Components of a computer system
+
+A computer system has three parts that work together: hardware, software and people (users). Hardware is the physical equipment. Software is the set of programs that tell the hardware what to do.
+
+1. Input devices, such as the keyboard, mouse and scanner.
+2. The system unit, which holds the processor (CPU) and main memory (RAM).
+3. Output devices, such as the monitor and printer.
+4. Storage devices, such as hard disks, SSDs and flash drives.
+
+SECTION 2: Number Systems
+
+Computers store all data as numbers. This section introduces the number systems used in computing and how to convert between them.
+
+2.1 The binary number system
+
+VIDEO: https://www.youtube.com/watch?v=jNQXAC9IVRw
+
+Binary is a base-2 number system that uses only the digits 0 and 1. Each digit is called a bit. Eight bits make a byte. Computers use binary because their electronic circuits have two states, on and off.
+
+2.2 Converting decimal to binary
+
+To convert a decimal number to binary, divide it by 2 repeatedly and record the remainders. Reading the remainders from the last to the first gives the binary number. For example, 13 in decimal is 1101 in binary.
