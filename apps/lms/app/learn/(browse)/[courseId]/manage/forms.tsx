@@ -2,7 +2,9 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 
-import { addLesson, addSection, saveCourseSettings, type FormState } from "./actions";
+import { RichTextEditor } from "@/components/rich-text-editor";
+
+import { addLesson, addSection, saveCourseSettings, updateLesson, type FormState } from "./actions";
 
 const initial: FormState = { ok: false, message: null };
 
@@ -86,6 +88,11 @@ export function AddLessonForm({ courseId, sectionId }: { courseId: string; secti
   const [state, action, pending] = useActionState(addLesson, initial);
   const [kind, setKind] = useState<"video" | "article">("video");
   const ref = useResetOnSuccess(state);
+  // Remount the editor after a successful add so it starts empty again.
+  const [editorKey, setEditorKey] = useState(0);
+  useEffect(() => {
+    if (state.ok) setEditorKey((k) => k + 1);
+  }, [state]);
 
   return (
     <form ref={ref} action={action} className="space-y-2 rounded-lg border border-dashed p-3">
@@ -110,11 +117,47 @@ export function AddLessonForm({ courseId, sectionId }: { courseId: string; secti
         className={input}
       />
       {kind === "article" ? (
-        <textarea name="body" placeholder="Lesson text" rows={5} required maxLength={20000} className={input} />
+        <RichTextEditor key={editorKey} name="body" courseId={courseId} />
       ) : null}
       <div className="flex items-center gap-3">
         <button type="submit" disabled={pending} className={button}>
           {pending ? "Adding…" : "Add lesson"}
+        </button>
+        <Message state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function EditLessonForm({
+  courseId,
+  lesson,
+}: {
+  courseId: string;
+  lesson: { id: string; kind: string; title: string; youtubeUrl: string; body: string };
+}) {
+  const [state, action, pending] = useActionState(updateLesson, initial);
+  return (
+    <form action={action} className="space-y-4">
+      <input type="hidden" name="courseId" value={courseId} />
+      <input type="hidden" name="lessonId" value={lesson.id} />
+      <label className="block space-y-1.5 text-sm font-medium">
+        <span>Title</span>
+        <input name="title" defaultValue={lesson.title} required maxLength={200} className={input} />
+      </label>
+      {lesson.kind === "video" ? (
+        <label className="block space-y-1.5 text-sm font-medium">
+          <span>YouTube link</span>
+          <input name="youtube" defaultValue={lesson.youtubeUrl} required className={input} />
+        </label>
+      ) : null}
+      <div className="space-y-1.5 text-sm font-medium">
+        <span>{lesson.kind === "video" ? "Notes under the video (optional)" : "Lesson text"}</span>
+        <RichTextEditor name="body" courseId={courseId} initialValue={lesson.body} height={520} />
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="submit" disabled={pending} className={button}>
+          {pending ? "Saving…" : "Save lesson"}
         </button>
         <Message state={state} />
       </div>

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { MAX_LESSON_HTML, hasContent, sanitizeLessonHtml } from "@/lib/rich-text";
 import { createClient } from "@/lib/supabase/server";
 import { fetchYouTubeTitle, parseYouTubeId } from "@/lib/youtube";
 
@@ -109,7 +110,7 @@ export async function addLesson(_prev: FormState, formData: FormData): Promise<F
       kind: z.enum(["video", "article"]),
       youtube: z.string().trim().max(500),
       title: z.string().trim().max(200),
-      body: z.string().max(20000),
+      body: z.string().max(MAX_LESSON_HTML, "The lesson text is too long."),
     })
     .safeParse({
       courseId: formData.get("courseId"),
@@ -119,8 +120,9 @@ export async function addLesson(_prev: FormState, formData: FormData): Promise<F
       title: formData.get("title") ?? "",
       body: formData.get("body") ?? "",
     });
-  if (!parsed.success) return { ok: false, message: "Check the lesson details." };
-  const { courseId, sectionId, kind, youtube, body } = parsed.data;
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the lesson details." };
+  const { courseId, sectionId, kind, youtube } = parsed.data;
+  const body = cleanBody(parsed.data.body);
   let { title } = parsed.data;
 
   let videoId: string | null = null;
@@ -132,7 +134,7 @@ export async function addLesson(_prev: FormState, formData: FormData): Promise<F
     title ||= (await fetchYouTubeTitle(videoId)) ?? "";
   }
   if (!title) return { ok: false, message: "Enter a lesson title." };
-  if (kind === "article" && !body.trim()) return { ok: false, message: "Write the reading for this lesson." };
+  if (kind === "article" && !body) return { ok: false, message: "Write the reading for this lesson." };
 
   const { lms, course } = await context(courseId);
   if (!course) return { ok: false, message: "Course not found." };
@@ -144,7 +146,7 @@ export async function addLesson(_prev: FormState, formData: FormData): Promise<F
     kind,
     title,
     youtube_video_id: videoId,
-    body: body.trim() || null,
+    body,
     position: await nextPosition(lms, "lessons", "section_id", sectionId),
   });
   if (error) return { ok: false, message: "Could not add the lesson." };
@@ -154,6 +156,51 @@ export async function addLesson(_prev: FormState, formData: FormData): Promise<F
 }
 
 const lessonRef = z.object({ courseId: uuid, lessonId: uuid });
+
+/** Editor HTML, cleaned on the server; null when nothing visible is left. */
+function cleanBody(raw: string): string | null {
+  const clean = sanitizeLessonHtml(raw);
+  return hasContent(clean) ? clean : null;
+}
+
+export async function updateLesson(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = lessonRef
+    .extend({
+      title: z.string().trim().min(1, "Enter a lesson title.").max(200),
+      youtube: z.string().trim().max(500),
+      body: z.string().max(MAX_LESSON_HTML, "The lesson text is too long."),
+    })
+    .safeParse({
+      courseId: formData.get("courseId"),
+      lessonId: formData.get("lessonId"),
+      title: formData.get("title") ?? "",
+      youtube: formData.get("youtube") ?? "",
+      body: formData.get("body") ?? "",
+    });
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the lesson details." };
+  const { courseId, lessonId, title, youtube } = parsed.data;
+
+  const { lms } = await context(courseId);
+  const { data: lesson } = await lms.from("lessons").select("id, kind").eq("id", lessonId).eq("course_id", courseId).maybeSingle();
+  if (!lesson) return { ok: false, message: "Lesson not found." };
+
+  const body = cleanBody(parsed.data.body);
+  const update: { title: string; body: string | null; youtube_video_id?: string } = { title, body };
+  if (lesson.kind === "video") {
+    const videoId = parseYouTubeId(youtube);
+    if (!videoId) return { ok: false, message: "Paste a link to a single YouTube video." };
+    update.youtube_video_id = videoId;
+  } else if (!body) {
+    return { ok: false, message: "Write the reading for this lesson." };
+  }
+
+  const { error } = await lms.from("lessons").update(update).eq("id", lessonId).eq("course_id", courseId);
+  if (error) return { ok: false, message: "You don't have permission to change this lesson." };
+
+  refresh(courseId);
+  revalidatePath(`/learn/${courseId}/lessons/${lessonId}`);
+  return { ok: true, message: "Saved." };
+}
 
 export async function setLessonPublished(formData: FormData) {
   const parsed = lessonRef.extend({ publish: z.enum(["true", "false"]) }).safeParse({

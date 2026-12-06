@@ -4,7 +4,9 @@
   "private": true,
   "description": "Maideen LMS: courses, YouTube lessons, assessments, coding exercises and live classes on the MaideenAttendee Supabase project",
   "scripts": {
+    "predev": "node scripts/copy-tinymce.mjs",
     "dev": "next dev --port 3001",
+    "prebuild": "node scripts/copy-tinymce.mjs",
     "build": "next build",
     "start": "next start --port 3001",
     "lint": "next lint",
@@ -20,7 +22,9 @@
     "@monaco-editor/react": "^4.7.0",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.48.1",
+    "@tinymce/tinymce-react": "^6.3.1",
     "@types/qrcode": "^1.5.6",
+    "@types/sanitize-html": "^2.16.2",
     "@uiw/react-codemirror": "^4.25.14",
     "clsx": "^2.1.1",
     "lucide-react": "^0.469.0",
@@ -29,8 +33,10 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sanitize-html": "^2.18.2",
     "server-only": "^0.0.1",
     "tailwind-merge": "^2.6.0",
+    "tinymce": "^8.11.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
