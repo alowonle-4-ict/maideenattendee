@@ -16,6 +16,7 @@ export type Course = {
 export type CourseSettings = {
   course_id: string;
   is_published: boolean;
+  certificate_enabled: boolean;
   summary: string | null;
 };
 
@@ -64,7 +65,7 @@ export const loadCourse = cache(async function loadCourse(courseId: string) {
   if (!course || !canView) notFound();
 
   const [{ data: settings }, { data: sections }, { data: lessons }, { data: progress }] = await Promise.all([
-    lms.from("course_settings").select("course_id, is_published, summary").eq("course_id", courseId).maybeSingle(),
+    lms.from("course_settings").select("course_id, is_published, summary, certificate_enabled").eq("course_id", courseId).maybeSingle(),
     lms.from("sections").select("id, title, position").eq("course_id", courseId).order("position").order("created_at"),
     lms
       .from("lessons")

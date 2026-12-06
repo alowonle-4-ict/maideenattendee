@@ -225,6 +225,27 @@ check("student sees the online record in attendee app", (await count("studentA",
 r = await as("studentA", "select feedback from lms.attempt_answers where id = $1", [answerId]);
 check("student reads the lecturer's feedback", r.rows[0]?.feedback === "Well argued", JSON.stringify(r.rows));
 
+console.log("\ncertificates");
+const certId = (await db.query(
+  "insert into lms.certificates (institution_id, course_id, student_id, code, student_name, course_code, course_title, institution_name) values ($1,$2,$3,'ABCDEF123456','Student A','CSC101','Intro','A') returning id",
+  [id.instA, id.courseA, id.studentA]
+)).rows[0].id;
+check("student sees own certificate", (await count("studentA", "lms.certificates")) === 1);
+check("other student doesn't see it", (await count("studentA2", "lms.certificates")) === 0);
+check("lecturer sees the course's certificates", (await count("lecturerA", "lms.certificates")) === 1);
+r = await as("studentA", "insert into lms.certificates (institution_id, course_id, student_id, code, student_name, course_code, course_title, institution_name) values ($1,$2,$3,'ZZZZZZ999999','x','x','x','x')", [...A, id.studentA]);
+check("student can't issue a certificate", !!r.error);
+r = await as("lecturerA", "update lms.certificates set student_name = 'Someone else' where id = $1 returning id", [certId]);
+check("lecturer can't edit certified details", !!r.error);
+r = await as("lecturerA", "update lms.certificates set revoked_at = now() where id = $1 returning id", [certId]);
+check("lecturer can revoke", r.rows.length === 1, r.error);
+r = await as("studentA", "update lms.certificates set revoked_at = null where id = $1 returning id", [certId]);
+check("student can't un-revoke", !!r.error || r.rows.length === 0);
+r = await as(null, "select * from lms.verify_certificate('abcdef123456 ')", [], "service_role");
+check("verification finds the code (case and spaces ignored) and shows revoked", r.rows[0]?.course_code === "CSC101" && r.rows[0]?.revoked === true, r.error ?? JSON.stringify(r.rows));
+r = await as(null, "select * from lms.verify_certificate('NOPE00000000')", [], "service_role");
+check("unknown code returns nothing", r.rows.length === 0);
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
