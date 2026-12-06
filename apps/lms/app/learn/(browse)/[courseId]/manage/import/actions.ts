@@ -4,12 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { MAX_LESSONS, MAX_NOTE_BYTES, MAX_SECTIONS, lessonHtml, parseNote, textToLines, type NoteOutline } from "@/lib/note-outline";
+import { docxToLines } from "@/lib/docx-text";
 import { pdfToLines } from "@/lib/pdf-text";
 import { MAX_LESSON_HTML, hasContent, sanitizeLessonHtml } from "@/lib/rich-text";
 import { createClient } from "@/lib/supabase/server";
 import { parseYouTubeId } from "@/lib/youtube";
 
-// Lecture-note import: read the uploaded PDF into an outline for the
+// Lecture-note import: read the uploaded PDF or Word file into an outline for the
 // lecturer to check, then create the sections and lessons. Both steps run
 // as the signed-in user, so lms RLS allows them only for course managers.
 
@@ -22,6 +23,7 @@ export type PreviewState =
 export type ImportState = { ok: boolean; message: string | null; sections?: number; lessons?: number };
 
 const uuid = z.string().uuid();
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 async function managedCourse(courseId: string) {
   const supabase = await createClient();
@@ -37,27 +39,42 @@ export async function previewNote(_prev: PreviewState, formData: FormData): Prom
   const courseId = uuid.safeParse(formData.get("courseId"));
   const file = formData.get("file");
   if (!courseId.success) return { ok: false, message: "Course not found." };
-  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose your lecture note (PDF)." };
-  if (file.size > MAX_NOTE_BYTES) return { ok: false, message: "The file is larger than 4 MB. Compress the PDF or split the note into parts." };
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose your lecture note (PDF or Word)." };
+  if (file.size > MAX_NOTE_BYTES) return { ok: false, message: "The file is larger than 4 MB. Compress its pictures or split the note into parts." };
   if (!(await managedCourse(courseId.data))) return { ok: false, message: "You don't manage this course." };
 
   const name = file.name.toLowerCase();
+  const isWord = name.endsWith(".docx") || file.type === DOCX_TYPE;
   let lines: string[];
   try {
     if (file.type === "application/pdf" || name.endsWith(".pdf")) {
       lines = await pdfToLines(new Uint8Array(await file.arrayBuffer()));
+    } else if (isWord) {
+      lines = await docxToLines(new Uint8Array(await file.arrayBuffer()));
+    } else if (name.endsWith(".doc")) {
+      return { ok: false, message: "That's an old Word file (.doc). Open it in Word, choose Save As › Word Document (.docx), and upload that." };
     } else if (/\.(txt|md)$/.test(name) || file.type.startsWith("text/")) {
       lines = textToLines(await file.text());
     } else {
-      return { ok: false, message: "Upload a PDF (or a .txt file)." };
+      return { ok: false, message: "Upload a PDF or a Word document (.docx)." };
     }
   } catch (error) {
     console.error("[note-import] could not read file", error instanceof Error ? error.message : error);
-    return { ok: false, message: "That PDF couldn't be read. If it's password-protected, save an unprotected copy and try again." };
+    return {
+      ok: false,
+      message: isWord
+        ? "That Word file couldn't be read. Open it in Word, save it again as .docx (without a password), and try again."
+        : "That PDF couldn't be read. If it's password-protected, save an unprotected copy and try again.",
+    };
   }
 
   if (!lines.some((l) => l.trim())) {
-    return { ok: false, message: "No text was found in this PDF. Scanned pages are pictures, not text: save the note from Word or Google Docs as PDF instead." };
+    return {
+      ok: false,
+      message: isWord
+        ? "No text was found in this Word file."
+        : "No text was found in this PDF. Scanned pages are pictures, not text: upload the Word file, or save it from Word or Google Docs as PDF.",
+    };
   }
 
   const outline = parseNote(lines);
@@ -65,7 +82,7 @@ export async function previewNote(_prev: PreviewState, formData: FormData): Prom
   if (outline.sections.length === 0) {
     return {
       ok: false,
-      message: 'No sections were found. Start each section on its own line with "SECTION 1: Title" and each subsection with "1.1 Title", as in the sample.',
+      message: 'No sections were found. Start each section on its own line with "SECTION 1: Title" and each subsection with "1.1 Title" as in the sample, or in Word use the Heading 1 style for sections and Heading 2 for subsections.',
     };
   }
   if (outline.sections.length > MAX_SECTIONS || lessonCount > MAX_LESSONS) {

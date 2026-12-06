@@ -8,7 +8,7 @@ import { loadCourse } from "@/lib/courses";
 import { NoteImport } from "./import-form";
 
 export const metadata: Metadata = { title: "Import lecture note" };
-// Reading a long PDF can take a few seconds.
+// Reading a long PDF or Word file can take a few seconds.
 export const maxDuration = 60;
 
 type Params = { params: Promise<{ courseId: string }> };
@@ -47,7 +47,7 @@ export default async function ImportNotePage({ params }: Params) {
         </Link>
         <h1 className="font-display text-3xl font-bold">Import lecture note</h1>
         <p className="text-muted-foreground">
-          Upload your complete note as a PDF. Each section becomes a course section, each subsection a lesson, and a
+          Upload your complete note as a PDF or Word document (.docx). Each section becomes a course section, each subsection a lesson, and a
           YouTube link under a section or subsection is played in that lesson.
         </p>
       </div>
@@ -69,14 +69,25 @@ export default async function ImportNotePage({ params }: Params) {
             Put a video on its own line under the section or subsection it belongs to:{" "}
             <code className="rounded bg-muted px-1">VIDEO: https://youtu.be/…</code>. One video per lesson.
           </li>
+          <li>
+            In Word you can use heading styles instead: <strong>Heading 1</strong> for sections,{" "}
+            <strong>Heading 2</strong> for subsections (lessons) and <strong>Heading 3</strong> for headings inside a
+            lesson. A linked YouTube address (for example “Video: Watch here” with the words linked) works too.
+          </li>
           <li>Text before the first subsection of a section becomes that section&apos;s Introduction lesson.</li>
-          <li>Bulleted and numbered lists are kept. Images and tables in the PDF aren&apos;t imported; add them in the lesson editor.</li>
-          <li>Write the note in Word or Google Docs and save or download it as PDF. Scanned notes can&apos;t be read.</li>
+          <li>
+            Bulleted and numbered lists are kept. From Word, table rows come in as lines of text. Images aren&apos;t imported;
+            add them in the lesson editor.
+          </li>
+          <li>Upload the .docx from Word or Google Docs (File › Download › Microsoft Word), or save it as PDF. Scanned notes can&apos;t be read.</li>
         </ul>
         <pre className="overflow-x-auto rounded-lg border bg-background p-3 text-xs leading-relaxed">{FORMAT}</pre>
         <div className="flex flex-wrap gap-3 text-sm font-medium">
           <a href="/samples/lecture-note-sample.pdf" download className="inline-flex items-center gap-1.5 text-primary hover:underline">
             <Download className="h-4 w-4" aria-hidden /> Sample note (PDF)
+          </a>
+          <a href="/samples/lecture-note-sample.docx" download className="inline-flex items-center gap-1.5 text-primary hover:underline">
+            <Download className="h-4 w-4" aria-hidden /> Sample note (Word)
           </a>
           <a href="/samples/lecture-note-template.txt" download className="inline-flex items-center gap-1.5 text-primary hover:underline">
             <Download className="h-4 w-4" aria-hidden /> Template to copy into Word (.txt)
