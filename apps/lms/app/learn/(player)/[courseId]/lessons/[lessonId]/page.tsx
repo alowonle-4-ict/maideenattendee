@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Trophy } from "lucide-react";
+import { Bookmark, ChevronLeft, ChevronRight, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,12 +8,14 @@ import { loadCourse } from "@/lib/courses";
 import { isHtml, sanitizeLessonHtml } from "@/lib/rich-text";
 
 import { countLessonQuestions, LessonQa } from "./lesson-qa";
+import { LessonNotes, type Note } from "./lesson-notes";
+import { toggleBookmark } from "./notes-actions";
 import { MarkComplete } from "./mark-complete";
 import { VideoPlayer } from "./video-player";
 
 type Params = {
   params: Promise<{ courseId: string; lessonId: string }>;
-  searchParams?: Promise<{ tab?: string; qa?: string }>;
+  searchParams?: Promise<{ tab?: string; qa?: string; t?: string }>;
 };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -25,7 +27,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /** Udemy-style course player: dark top bar, video, overview, content sidebar. */
 export default async function LessonPage({ params, searchParams }: Params) {
   const { courseId, lessonId } = await params;
-  const { tab, qa } = (await searchParams) ?? {};
+  const { tab, qa, t } = (await searchParams) ?? {};
   const { supabase, user, course, canManage, settings, sections, lessons, progress } = await loadCourse(courseId);
 
   // RLS already hides unpublished or locked lessons from students; this also
@@ -42,8 +44,26 @@ export default async function LessonPage({ params, searchParams }: Params) {
   const mine = progress.get(lesson.id);
   const completedIds = new Set(ordered.filter((l) => progress.get(l.id)?.completed_at).map((l) => l.id));
   const showQa = tab === "qa";
+  const showNotes = tab === "notes";
+  const showOverview = !showQa && !showNotes;
   const qaFilter = qa === "unanswered" || qa === "mine" ? qa : "all";
-  const questionCount = await countLessonQuestions(supabase, lesson.id);
+  // "?t=75" (from My notes) starts the video at that point.
+  const jumpTo = t && /^d{1,5}$/.test(t) ? Number(t) : null;
+  const [questionCount, { data: noteRows }, { data: bookmark }] = await Promise.all([
+    countLessonQuestions(supabase, lesson.id),
+    // Notes and bookmarks are private: RLS returns only the signed-in user's.
+    supabase
+      .schema("lms")
+      .from("lesson_notes")
+      .select("id, body, video_seconds, created_at")
+      .eq("lesson_id", lesson.id)
+      .eq("user_id", user.id)
+      .order("video_seconds", { ascending: true, nullsFirst: false })
+      .order("created_at"),
+    supabase.schema("lms").from("lesson_bookmarks").select("lesson_id").eq("lesson_id", lesson.id).eq("user_id", user.id).maybeSingle(),
+  ]);
+  const notes = (noteRows ?? []) as Note[];
+  const hasVideo = lesson.kind === "video" && Boolean(lesson.youtube_video_id);
   const tabClass = (active: boolean) =>
     `-mb-px border-b-2 pb-3 text-sm font-bold ${active ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`;
 
@@ -76,7 +96,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
               lessonId={lesson.id}
               videoId={lesson.youtube_video_id}
               title={lesson.title}
-              startAt={mine?.completed_at ? 0 : mine?.last_position_seconds ?? 0}
+              startAt={jumpTo ?? (mine?.completed_at ? 0 : mine?.last_position_seconds ?? 0)}
               initialWatched={mine?.watched_seconds ?? 0}
               initiallyCompleted={Boolean(mine?.completed_at)}
             />
@@ -84,18 +104,35 @@ export default async function LessonPage({ params, searchParams }: Params) {
 
           <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
             <nav className="flex gap-6 border-b" aria-label="Lesson sections">
-              <a href="?" className={tabClass(!showQa)} aria-current={!showQa ? "page" : undefined}>
+              <a href="?" className={tabClass(showOverview)} aria-current={showOverview ? "page" : undefined}>
                 Overview
               </a>
               <a href="?tab=qa" className={tabClass(showQa)} aria-current={showQa ? "page" : undefined}>
                 Q&amp;A{questionCount ? ` (${questionCount})` : ""}
+              </a>
+              <a href="?tab=notes" className={tabClass(showNotes)} aria-current={showNotes ? "page" : undefined}>
+                Notes{notes.length ? ` (${notes.length})` : ""}
               </a>
             </nav>
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground">
                 Lesson {index + 1} of {ordered.length}
               </p>
-              <h1 className="font-display text-2xl font-bold">{lesson.title}</h1>
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="font-display text-2xl font-bold">{lesson.title}</h1>
+                <form action={toggleBookmark} className="shrink-0">
+                  <input type="hidden" name="courseId" value={course.id} />
+                  <input type="hidden" name="lessonId" value={lesson.id} />
+                  <input type="hidden" name="bookmarked" value={String(Boolean(bookmark))} />
+                  <button
+                    type="submit"
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted ${bookmark ? "border-primary text-primary" : ""}`}
+                    aria-pressed={Boolean(bookmark)}
+                  >
+                    <Bookmark className={`h-3.5 w-3.5 ${bookmark ? "fill-current" : ""}`} aria-hidden /> {bookmark ? "Bookmarked" : "Bookmark"}
+                  </button>
+                </form>
+              </div>
               {canManage && !lesson.is_published ? (
                 <p className="text-xs text-warning">Draft: students can&apos;t see this lesson yet.</p>
               ) : null}
@@ -112,7 +149,9 @@ export default async function LessonPage({ params, searchParams }: Params) {
               />
             ) : null}
 
-            {!showQa && lesson.body ? (
+            {showNotes ? <LessonNotes courseId={course.id} lessonId={lesson.id} hasVideo={hasVideo} notes={notes} /> : null}
+
+            {showOverview && lesson.body ? (
               isHtml(lesson.body) ? (
                 // Cleaned again on render, so even rows written before the editor existed are safe.
                 <article className="lesson-content" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(lesson.body) }} />
@@ -121,7 +160,7 @@ export default async function LessonPage({ params, searchParams }: Params) {
               )
             ) : null}
 
-            {!showQa && lesson.kind !== "video" ? (
+            {showOverview && lesson.kind !== "video" ? (
               <MarkComplete lessonId={lesson.id} initiallyCompleted={Boolean(mine?.completed_at)} />
             ) : null}
 
