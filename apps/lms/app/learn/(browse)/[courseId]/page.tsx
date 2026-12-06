@@ -2,6 +2,7 @@ import { Award, Clock, FileText, FileUp, ListChecks, PlayCircle, Video } from "l
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ANNOUNCEMENT_COLUMNS, AnnouncementCard, type Announcement } from "@/components/announcement-card";
 import { CourseThumbnail } from "@/components/course-card";
 import { Curriculum, formatTotal } from "@/components/curriculum";
 import { loadCourse } from "@/lib/courses";
@@ -45,10 +46,21 @@ export default async function CoursePage({ params, searchParams }: Params) {
       .order("starts_at"),
   ]);
   // RLS returns only published assignments to students; their own submissions only.
-  const [{ data: assignmentRows }, { data: mySubmissions }] = await Promise.all([
+  const [{ data: assignmentRows }, { data: mySubmissions }, { data: announcementRows, count: announcementCount }] = await Promise.all([
     supabase.schema("lms").from("assignments").select("id, title, due_at, is_published").eq("course_id", courseId).order("due_at", { ascending: true, nullsFirst: false }),
     supabase.schema("lms").from("assignment_submissions").select("assignment_id, status, score").eq("course_id", courseId).eq("student_id", user.id),
+    // Pinned first, then the newest; the full list is on the announcements page.
+    supabase
+      .schema("lms")
+      .from("announcements")
+      .select(ANNOUNCEMENT_COLUMNS, { count: "exact" })
+      .eq("course_id", courseId)
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(3),
   ]);
+  const announcements = (announcementRows ?? []) as Announcement[];
+  const now = Date.now();
   const mySubmission = new Map((mySubmissions ?? []).map((s) => [s.assignment_id as string, s]));
   // Certificate progress, for students on courses that award one.
   const certificate =
@@ -216,6 +228,33 @@ export default async function CoursePage({ params, searchParams }: Params) {
         </aside>
 
         <div className="space-y-10 lg:pt-8">
+          {(announcements.length > 0 || canManage) && (published || canManage) ? (
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-2xl font-bold">Announcements</h2>
+                {canManage ? (
+                  <Link href={`/learn/${course.id}/manage/announcements`} className="text-sm font-medium text-primary hover:underline">
+                    Post an announcement →
+                  </Link>
+                ) : null}
+              </div>
+              {announcements.length === 0 ? (
+                <p className="rounded-lg border p-5 text-sm text-muted-foreground">No announcements yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {announcements.map((a) => (
+                    <AnnouncementCard key={a.id} announcement={a} now={now} />
+                  ))}
+                </div>
+              )}
+              {(announcementCount ?? 0) > announcements.length ? (
+                <Link href={`/learn/${course.id}/announcements`} className="inline-block text-sm font-semibold text-primary hover:underline">
+                  See all {announcementCount} announcements →
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
+
           {published || canManage ? (
             <section className="space-y-3">
               <h2 className="font-display text-2xl font-bold">Course content</h2>

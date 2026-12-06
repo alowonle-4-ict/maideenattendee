@@ -338,6 +338,28 @@ check("weights must add up to 100", !!r.error);
 r = await as("studentA", "update lms.course_settings set grades_visible = true where course_id = $1 returning course_id", [id.courseA]);
 check("a student can't change grade settings", !!r.error || r.rows.length === 0);
 
+console.log("\nannouncements");
+r = await as("lecturerA", "insert into lms.announcements (course_id, title, body) values ($1, '  Welcome  ', '<p>Hi</p>') returning id, author_id, author_name, institution_id, title", [id.courseA]);
+check("lecturer posts; author, institution set and title trimmed", r.rows[0]?.author_id === id.lecturerA && r.rows[0]?.institution_id === id.instA && r.rows[0]?.title === "Welcome", r.error);
+const annId = r.rows[0]?.id;
+r = await as("studentA", "insert into lms.announcements (course_id, title) values ($1, 'Fake')", [id.courseA]);
+check("a student can't post", !!r.error);
+r = await as("lecturerB", "insert into lms.announcements (course_id, title) values ($1, 'X')", [id.courseA]);
+check("another institution's lecturer can't post", !!r.error);
+r = await as("lecturerA", "insert into lms.announcements (course_id, title, author_id) values ($1, 'X', $2)", [id.courseA, id.studentA]);
+check("can't post as someone else", !!r.error);
+check("enrolled student reads it", (await count("studentA", "lms.announcements")) === 1);
+check("unenrolled student can't read it", (await count("studentA2", "lms.announcements")) === 0);
+check("another institution's lecturer can't read it", (await count("lecturerB", "lms.announcements")) === 0);
+r = await as("studentA", "update lms.announcements set title = 'Hacked' where id = $1 returning id", [annId]);
+check("a student can't edit it", !!r.error || r.rows.length === 0);
+r = await as("studentA", "delete from lms.announcements where id = $1 returning id", [annId]);
+check("a student can't delete it", !!r.error || r.rows.length === 0);
+r = await as("lecturerA", "update lms.announcements set is_pinned = true where id = $1 returning is_pinned", [annId]);
+check("lecturer pins it", r.rows[0]?.is_pinned === true, r.error);
+r = await as("lecturerA", "delete from lms.announcements where id = $1 returning id", [annId]);
+check("lecturer deletes it", r.rows.length === 1, r.error);
+
 console.log("\nLMS switched per institution");
 check("member sees their institution's LMS switch", (await as("studentA", "select lms_enabled from lms.institution_access")).rows[0]?.lms_enabled === true);
 check("other institution's lecturer can't see A's switch", (await count("lecturerB", "lms.institution_access")) === 0);
