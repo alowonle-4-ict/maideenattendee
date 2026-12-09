@@ -20,11 +20,9 @@ export default async function LoginPage({
   return (
     <div>
       <div className="mb-8">
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Welcome back
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Sign in to your institution, lecturer or student account.
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Sign in</h1>
+        <p className="mt-2 text-[15px] text-muted-foreground">
+          Welcome back. Administrators, lecturers and students all sign in here.
         </p>
       </div>
       <LoginForm notice={NOTICES[noticeKey]} />
