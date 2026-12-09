@@ -1,6 +1,7 @@
 import { Clock, Footprints, Layers, Lock, Target, Trophy, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 
-import type { BadgeIcon, BadgeStatus } from "@/lib/badges";
+import { iconFor, type BadgeIcon, type BadgeStatus } from "@/lib/badges";
 
 const ICONS: Record<BadgeIcon, LucideIcon> = { footprints: Footprints, layers: Layers, trophy: Trophy, target: Target, clock: Clock };
 
@@ -46,5 +47,35 @@ export function BadgeList({ badges }: { badges: BadgeStatus[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The student's most recently earned badges across their courses, for the My learning page. */
+export function RecentBadges({ badges }: { badges: { key: string; title: string; earnedAt: string; courseId: string; courseCode: string }[] }) {
+  if (!badges.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="font-display text-2xl font-bold">Recent badges</h2>
+      <ul className="flex gap-3 overflow-x-auto pb-1">
+        {badges.map((b) => (
+          <li key={`${b.courseId}:${b.key}`} className="shrink-0">
+            <Link
+              href={`/learn/${b.courseId}`}
+              className="flex w-56 items-center gap-3 rounded-lg border bg-card px-3 py-2.5 hover:bg-muted/60"
+            >
+              <BadgeMedal icon={iconFor(b.key)} earned size="sm" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium" title={b.title}>
+                  {b.title}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {b.courseCode} · {earnedFormat.format(new Date(b.earnedAt))}
+                </span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

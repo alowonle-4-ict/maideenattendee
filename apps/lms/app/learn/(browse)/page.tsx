@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { RecentBadges } from "@/components/badge-list";
 import { CourseCard } from "@/components/course-card";
 import { DueSoonPanel } from "@/components/due-soon-panel";
 import { LmsNotEnabled } from "@/components/lms-not-enabled";
@@ -31,7 +32,21 @@ export default async function LearnPage() {
     loadCourseCards(supabase, user.id),
     courseCreatorMode(supabase, user.id),
   ]);
-  const due = await loadDueSoon(supabase, user.id, learning);
+  const [due, { data: badgeRows }] = await Promise.all([
+    loadDueSoon(supabase, user.id, learning),
+    // Badges are stored when the student opens a course; RLS returns only their own here (we filter to be sure).
+    supabase.schema("lms").from("badges_earned").select("course_id, badge_key, title, earned_at").eq("user_id", user.id).order("earned_at", { ascending: false }).limit(8),
+  ]);
+  const codeOf = new Map(learning.map((c) => [c.id, c.code]));
+  const recentBadges = (badgeRows ?? [])
+    .filter((b) => codeOf.has(b.course_id as string))
+    .map((b) => ({
+      key: b.badge_key as string,
+      title: b.title as string,
+      earnedAt: b.earned_at as string,
+      courseId: b.course_id as string,
+      courseCode: codeOf.get(b.course_id as string) as string,
+    }));
 
   return (
     <>
@@ -58,6 +73,7 @@ export default async function LearnPage() {
 
       <main className="container space-y-12 py-10">
         <DueSoonPanel items={due} showCourse />
+        <RecentBadges badges={recentBadges} />
         {teaching.length > 0 ? (
           <CourseGrid heading="Teaching" mode="teaching" courses={teaching} />
         ) : null}

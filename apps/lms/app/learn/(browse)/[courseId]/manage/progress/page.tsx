@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BadgeMedal } from "@/components/badge-list";
+import { iconFor } from "@/lib/badges";
 import { loadCourse } from "@/lib/courses";
 import { loadProgressReport } from "@/lib/progress-report";
 import { BEHIND_POINTS, INACTIVE_DAYS, NOT_STARTED_GRACE_DAYS } from "@/lib/progress-report-calc";
@@ -16,10 +18,22 @@ const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", 
 /** Students who need attention, and how far the class has got through the lessons. Course staff only. */
 export default async function ProgressReportPage({ params }: Params) {
   const { courseId } = await params;
-  const { course, canManage } = await loadCourse(courseId);
+  const { supabase, course, canManage } = await loadCourse(courseId);
   if (!canManage) notFound();
 
-  const report = await loadProgressReport(courseId);
+  const [report, { data: badgeRows }] = await Promise.all([
+    loadProgressReport(courseId),
+    // Staff read their course's badges (RLS); a badge is recorded when the student next opens the course.
+    supabase.schema("lms").from("badges_earned").select("badge_key, title").eq("course_id", courseId),
+  ]);
+  const byBadge = new Map<string, { key: string; title: string; count: number }>();
+  for (const b of badgeRows ?? []) {
+    const key = b.badge_key as string;
+    const cur = byBadge.get(key) ?? { key, title: b.title as string, count: 0 };
+    cur.count += 1;
+    byBadge.set(key, cur);
+  }
+  const badgeCounts = [...byBadge.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
   const high = report.attention.filter((a) => a.level === "high").length;
   const total = report.studentCount;
 
@@ -150,6 +164,29 @@ export default async function ProgressReportPage({ params }: Params) {
           </ul>
         </details>
       </section>
+
+      {badgeCounts.length ? (
+        <section className="space-y-3">
+          <h2 className="font-display text-2xl font-bold">Badges earned</h2>
+          <p className="text-sm text-muted-foreground">
+            How many students hold each badge. A badge is recorded the next time the student opens the course.
+          </p>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {badgeCounts.map((b) => (
+              <li key={b.key} className="flex items-center gap-3 rounded-xl border bg-card px-4 py-2.5">
+                <BadgeMedal icon={iconFor(b.key)} earned size="sm" />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium" title={b.title}>
+                  {b.title}
+                </span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {b.count} student{b.count === 1 ? "" : "s"}
+                  {total ? ` (${Math.round((b.count / total) * 100)}%)` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="font-display text-2xl font-bold">Lesson by lesson</h2>
